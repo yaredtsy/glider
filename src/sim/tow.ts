@@ -49,6 +49,8 @@ export class TowSystem {
   towed: TowedBody | null = null
   /** winch command from the keys: +1 pay out (Q), -1 reel in (E) */
   winchCmd = 0
+  /** seconds of take-up suppression left after the player last paid out */
+  private payHold = 0
   /** low-passed rope reaction on the boat (N) */
   readonly reactF = new Vector3()
   private prevWinchCmd = 0
@@ -238,8 +240,23 @@ export class TowSystem {
       // the glider draws line off the drum: payout needs tension above payTensionMin and scales up to the full rate
       const draw = Math.min(1, Math.max(0, (rope.winchTension - rc.payTensionMin) / Math.max(1, rc.payTensionFull - rc.payTensionMin)))
       rope.payScale = Math.min(draw, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
-    } else rope.payScale = 1
-    rope.updateWinch(dt)
+      rope.updateWinch(dt)
+      // constant-tension winch: if the line goes slack (glider swung inside a turn or surged forward), reel the
+      // slack in so the line stays tight. targetLength is untouched, so once the glider pulls again the
+      // payout above lets the line back out to the player's chosen length.
+      // not while the player pays out (Q), nor when low or sinking fast (never yank a diving glider out of a crash)
+      const g = this.glider
+      if (this.winchCmd > 0) this.payHold = rc.takeUpHold
+      else this.payHold = Math.max(0, this.payHold - dt)
+      const takeOk = this.payHold <= 0 && g.altitude > 3 && g.body.vel.y > -rc.takeUpMaxSink
+      if (takeOk && slack > rc.takeUpStart && rope.L > rc.minLength + 1) {
+        const take = Math.min(slack - rc.takeUpStart, rc.takeUpRate * dt, rope.L - rc.minLength - 1)
+        if (take > 0) rope.setLength(rope.L - take)
+      }
+    } else {
+      rope.payScale = 1
+      rope.updateWinch(dt)
+    }
     // window geometry for the glider (kite window edge): rope elevation / azimuth relative to the boat's wake
     if (this.mode === 'glider') this.updateWindow()
     kite.computeForces(t, dt)

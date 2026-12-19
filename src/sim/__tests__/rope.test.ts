@@ -15,23 +15,28 @@ const log = (...a: unknown[]) => {
 
 let savedSea = 1
 let savedKiteLen = 25
+let savedBRS = 0
 let savedEA = 0
 let savedDampTime = 0
-/** the game's tow line is soft (a bungee-like tow rope); the kite geometry tests use the original stiff line */
+/** kite geometry tests pin the original stiff line and two-way coupling */
 const stiffLine = () => {
   config.rope.EA = 160000
   config.rope.dampTime = 0.03
+  // the dev-only test kite is validated with the old two-way coupling
+  config.tow.boatReactionScale = 0.35
 }
 beforeEach(() => {
   savedEA = config.rope.EA
   savedDampTime = config.rope.dampTime
   savedSea = config.waves.seaState
   savedKiteLen = config.rope.kiteLength
+  savedBRS = config.tow.boatReactionScale
   config.waves.seaState = 0
 })
 afterEach(() => {
   config.waves.seaState = savedSea
   config.rope.kiteLength = savedKiteLen
+  config.tow.boatReactionScale = savedBRS
   config.rope.EA = savedEA
   config.rope.dampTime = savedDampTime
 })
@@ -378,6 +383,7 @@ describe('Tow (boat + rope + kite)', () => {
 
   const STEER_AMP = 0.6
   it('stays stable for random steering at several rope lengths', () => {
+    config.tow.boatReactionScale = 0.35 // dev-only test kite: validated with two-way coupling
     for (const L of [3, 20, 60, 140]) {
       config.rope.kiteLength = L
       const { boat, tow } = makeTow()

@@ -209,6 +209,10 @@ export function DebugPanel() {
       gliderPayRate: { min: 1, max: 20, step: 0.5 },
       payTensionMin: { min: 0, max: 600, step: 5 },
       payTensionFull: { min: 50, max: 1000, step: 5 },
+      takeUpStart: { min: 0, max: 6, step: 0.1 },
+      takeUpRate: { min: 0, max: 20, step: 0.5 },
+      takeUpMaxSink: { min: 0, max: 20, step: 0.5 },
+      takeUpHold: { min: 0, max: 5, step: 0.1 },
     }),
   )
   useControls('Glider flight', () =>

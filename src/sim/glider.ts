@@ -289,10 +289,10 @@ export class Glider implements TowedBody {
     }
     // tow damper: while the line is tight, the glider's velocity relative to the boat along the rope is damped,
     // which kills the surge (moves forward, goes slack, gets snatched) cycle
-    if (this.ropeTaut > 0 && (tw.towDamp > 0 || tw.towSwingDamp > 0)) {
+    if (this.ropeTaut > 0 && (tw.towDamp > 0 || tw.towCloseDamp > 0 || tw.towSwingDamp > 0)) {
       // (minus the rate the winch is paying line out: that motion is wanted)
       const rv = -this.ropeLenRate + (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ
-      const k = this.ropeTaut * tw.towDamp * b.mass * rv
+      const k = this.ropeTaut * (tw.towDamp + (rv < 0 ? tw.towCloseDamp * smooth01((this.altitude - 8) / 6) : 0)) * b.mass * rv
       F.x -= k * this.ropeDirX
       F.y -= k * this.ropeDirY
       F.z -= k * this.ropeDirZ

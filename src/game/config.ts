@@ -78,13 +78,15 @@ export const config = {
   },
   tow: {
     /** arcade: fraction of the rope reaction (force and torque) the BOAT feels; the glider feels all of it */
-    boatReactionScale: 0.35,
+    boatReactionScale: 0, // one-way tow: the boat tows, the glider never pulls the boat back (user request)
     /** time constant (s) of the low-pass on the rope reaction applied to the boat */
     boatReactionTau: 0.4,
     /** tow damper: damping rate (1/s) of the glider's velocity relative to the boat along a taut rope */
-    towDamp: 12,
+    towDamp: 0,
     /** damping rate (1/s) of the glider's vertical swing across the taut rope (kills the elevation pendulum) */
-    towSwingDamp: 5,
+    /** one-sided tow damper (1/s): resists the glider closing on the boat along a taut line (anti-slack; never pushes it forward), fades near the water */
+    towCloseDamp: 4,
+    towSwingDamp: 6,
     /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
     boatPullUpMax: 120,
     /** kite window: the rope elevation (deg above the boat's horizontal plane) where lift starts to fade, and the
@@ -328,7 +330,7 @@ export const config = {
     /** linear density (kg/m) */
     density: 0.06,
     /** axial stiffness EA (N): a soft tow line, about 10 % stretch at 400 N */
-    EA: 4000,
+    EA: 160000,
     /** rope diameter (m) for air drag */
     diameter: 0.009,
     airCd: 1.2,
@@ -336,7 +338,15 @@ export const config = {
     /** extra linear air/structural damping (1/s) */
     airDamp: 0.15,
     /** axial damping time tau = c / k (s): Kelvin-Voigt damping of every segment (kills axial ringing) */
-    dampTime: 0.5,
+    dampTime: 0.06,
+    /** constant-tension winch (glider): slack (m) beyond this is reeled in automatically ... */
+    takeUpStart: 1.5,
+    /** ... at up to this rate (m/s); the player's chosen length is restored by payout once the line pulls again */
+    takeUpRate: 7,
+    /** no take-up while sinking faster than this (m/s), or below 3 m altitude, or while paying out with Q */
+    takeUpMaxSink: 3,
+    /** take-up stays off this long (s) after the player releases Q */
+    takeUpHold: 1.5,
     /** net buoyancy at full immersion, in multiples of the rope weight (floats when > 1) */
     buoyancy: 1.6,
     /** immersion depth for full wetness (m) */
