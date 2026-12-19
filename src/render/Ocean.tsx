@@ -30,7 +30,7 @@ export function Ocean() {
     [],
   )
 
-  const cache = useRef({ deep: '', shallow: '', sky: '' })
+  const cache = useRef({ deep: '', shallow: '', sky: '', zenith: '', sun: '' })
   const spacing = size / segments
 
   useFrame(() => {
@@ -59,6 +59,15 @@ export function Ocean() {
     if (c.sky !== config.environment.fogColor) {
       c.sky = config.environment.fogColor
       ;(u.uSkyHorizon.value as Color).set(c.sky)
+    }
+    // reflect the same sky colours as the dome
+    if (c.zenith !== config.sky.zenithColor) {
+      c.zenith = config.sky.zenithColor
+      ;(u.uSkyZenith.value as Color).set(c.zenith)
+    }
+    if (c.sun !== config.sky.sunColor) {
+      c.sun = config.sky.sunColor
+      ;(u.uSunColor.value as Color).set(c.sun)
     }
   })
 

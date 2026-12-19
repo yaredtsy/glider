@@ -207,7 +207,12 @@ export class TowBoat {
     if (nw > 0 && this.throttle !== 0) {
       const ang = this.steer * ((c.nozzleMaxAngleDeg * Math.PI) / 180)
       _dir.set(0, 0, -1).applyAxisAngle(AXIS_Y, ang)
-      const mag = (this.throttle >= 0 ? this.throttle : this.throttle * c.reverseFactor) * c.maxThrust * nw
+      let mag = (this.throttle >= 0 ? this.throttle : this.throttle * c.reverseFactor) * c.maxThrust
+      // speed hold: extra thrust (up to speedHoldMax) tracks the lever, so towing a glider does not slow the boat
+      if (this.throttle > 0) {
+        mag += clamp(c.speedHoldGain * (this.throttle * c.speedHoldTarget - this.forwardSpeed), 0, c.speedHoldMax)
+      }
+      mag *= nw
       b.dirToWorld(_dir.multiplyScalar(mag), _f)
       b.addForceAtPoint(_f, _p)
     }

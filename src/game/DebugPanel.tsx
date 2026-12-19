@@ -40,6 +40,9 @@ export function DebugPanel() {
       mass: { min: 100, max: 1000, step: 1 },
       inertiaScale: { min: 0.5, max: 5, step: 0.05 },
       maxThrust: { min: 500, max: 12000, step: 50 },
+      speedHoldTarget: { min: 5, max: 40, step: 0.5 },
+      speedHoldGain: { min: 0, max: 5000, step: 10 },
+      speedHoldMax: { min: 0, max: 20000, step: 50 },
       reverseFactor: { min: 0, max: 1, step: 0.01 },
       nozzleMaxAngleDeg: { min: 0, max: 45, step: 0.5 },
       nozzleY: { min: -0.6, max: 0.2, step: 0.01 },
@@ -131,19 +134,59 @@ export function DebugPanel() {
       cmdRate: { min: 1, max: 30, step: 0.5 },
     }),
   )
-  useControls('Chase camera', () =>
-    bind(config.followCam, {
-      distance: { min: 3, max: 30, step: 0.1 },
-      height: { min: 0.5, max: 15, step: 0.1 },
-      lookAhead: { min: 0, max: 20, step: 0.1 },
-      lookHeight: { min: -1, max: 5, step: 0.1 },
-      yawFollow: { min: 0.5, max: 15, step: 0.1 },
-      heightFollow: { min: 0.5, max: 15, step: 0.1 },
-      fovMin: { min: 30, max: 100, step: 1 },
-      fovMax: { min: 30, max: 120, step: 1 },
-      fovSpeed: { min: 5, max: 50, step: 0.5 },
-      minClearance: { min: 0.2, max: 4, step: 0.1 },
-      orbitReturn: { min: 0.5, max: 10, step: 0.1 },
+  const cineSpec = {
+    distance: { min: 3, max: 30, step: 0.1 },
+    height: { min: 0, max: 15, step: 0.1 },
+    lookAhead: { min: 0, max: 25, step: 0.1 },
+    lookRise: { min: -1, max: 5, step: 0.1 },
+    headingStiff: { min: 0.3, max: 20, step: 0.1 },
+    heightStiff: { min: 0.3, max: 20, step: 0.1 },
+    posStiff: { min: 0.5, max: 30, step: 0.1 },
+    lookStiff: { min: 0.5, max: 30, step: 0.1 },
+    lookAheadTime: { min: 0, max: 1, step: 0.01 },
+    lookAheadMax: { min: 0, max: 20, step: 0.1 },
+    bankFollow: { min: 0, max: 1, step: 0.01 },
+    rollStiff: { min: 0.5, max: 20, step: 0.1 },
+    turnSwing: { min: 0, max: 25, step: 0.1 },
+    swingMax: { min: 0, max: 10, step: 0.1 },
+    fovMin: { min: 30, max: 100, step: 1 },
+    fovMax: { min: 30, max: 120, step: 1 },
+    fovSpeed: { min: 5, max: 50, step: 0.5 },
+    fovKickLaunch: { min: 0, max: 30, step: 0.5 },
+    fovKickAccel: { min: 0, max: 3, step: 0.05 },
+    accelThreshold: { min: 0, max: 20, step: 0.1 },
+    fovKickMax: { min: 0, max: 30, step: 0.5 },
+    kickDecay: { min: 0.2, max: 10, step: 0.1 },
+    minClearance: { min: 0.2, max: 5, step: 0.1 },
+    orbitReturn: { min: 0.5, max: 10, step: 0.1 },
+  }
+  useControls('Chase camera', () => bind(config.followCam, cineSpec))
+  useControls('Glider camera', () =>
+    Object.assign(
+      bind(config.flightCam, cineSpec),
+      bind(config.flightCam, {
+        boatBlend: { min: 0, max: 1, step: 0.01 },
+        boatAngle: { min: 0, max: 1.5, step: 0.01 },
+        boatRamp: { min: 0.05, max: 2, step: 0.01 },
+        frameFill: { min: 0.3, max: 1.2, step: 0.01 },
+        framePull0: { min: 0, max: 30, step: 0.1 },
+        framePullPerL: { min: 0, max: 1, step: 0.01 },
+        frameRaise: { min: 0, max: 1.5, step: 0.01 },
+        frameStiff: { min: 0.2, max: 10, step: 0.1 },
+      }),
+    ) as never,
+  )
+  useControls('Camera (common)', () =>
+    bind(config.camera, {
+      blendTime: { min: 0, max: 3, step: 0.05 },
+      waterSoftness: { min: 0.05, max: 4, step: 0.05 },
+      shakeEnabled: {},
+      shakeRotDeg: { min: 0, max: 1, step: 0.01 },
+      shakePosM: { min: 0, max: 0.2, step: 0.001 },
+      shakeFreq: { min: 1, max: 30, step: 0.5 },
+      shakeSpeed: { min: 0, max: 2, step: 0.01 },
+      shakeTension: { min: 0, max: 2, step: 0.01 },
+      shakeChop: { min: 0, max: 2, step: 0.01 },
     }),
   )
   useControls('Rope', () =>
@@ -235,25 +278,6 @@ export function DebugPanel() {
     }),
   )
   useControls('Controls', () => bind(config.controls, { axisRate: { min: 0.5, max: 20, step: 0.1 }, leverRate: { min: 0.1, max: 3, step: 0.05 } }))
-  useControls('Glider camera', () =>
-    bind(config.flightCam, {
-      distance: { min: 3, max: 30, step: 0.1 },
-      height: { min: 0, max: 12, step: 0.1 },
-      lookAhead: { min: 0, max: 25, step: 0.1 },
-      lookRise: { min: -1, max: 5, step: 0.1 },
-      yawFollow: { min: 0.3, max: 12, step: 0.1 },
-      follow: { min: 0.5, max: 20, step: 0.1 },
-      rollFollow: { min: 0, max: 1, step: 0.01 },
-      boatBlend: { min: 0, max: 1, step: 0.01 },
-      boatAngle: { min: 0, max: 1.5, step: 0.01 },
-      boatRamp: { min: 0.05, max: 2, step: 0.01 },
-      fovMin: { min: 30, max: 100, step: 1 },
-      fovMax: { min: 30, max: 120, step: 1 },
-      fovSpeed: { min: 5, max: 50, step: 0.5 },
-      minClearance: { min: 0.2, max: 5, step: 0.1 },
-      orbitReturn: { min: 0.5, max: 10, step: 0.1 },
-    }),
-  )
   useControls('Test kite', () =>
     bind(config.kite, {
       mass: { min: 20, max: 300, step: 1 },
@@ -273,8 +297,8 @@ export function DebugPanel() {
       heightPerL: { min: 0, max: 0.5, step: 0.005 },
       heightPerAlt: { min: 0, max: 1.5, step: 0.01 },
       farWeight: { min: 0, max: 1, step: 0.01 },
-      follow: { min: 0.5, max: 10, step: 0.1 },
-      yawFollow: { min: 0.5, max: 10, step: 0.1 },
+      follow: { min: 0.5, max: 20, step: 0.1 },
+      yawFollow: { min: 0.5, max: 20, step: 0.1 },
     }),
   )
   useControls('Ocean', () =>
@@ -292,6 +316,24 @@ export function DebugPanel() {
       fogColor: {},
       fogDensity: { min: 0, max: 0.01, step: 0.0001 },
       envIntensity: { min: 0, max: 2, step: 0.01 },
+    }),
+  )
+  useControls('Sky', () =>
+    bind(config.sky, {
+      zenithColor: {},
+      sunColor: {},
+      sunSize: { min: 0.005, max: 0.12, step: 0.001 },
+      sunGlow: { min: 0, max: 3, step: 0.01 },
+      cloudCoverage: { min: 0, max: 1, step: 0.01 },
+      cloudScale: { min: 0.5, max: 12, step: 0.1 },
+      cloudSoftness: { min: 0.05, max: 1, step: 0.01 },
+      cloudOpacity: { min: 0, max: 1, step: 0.01 },
+      cloudColor: {},
+      cloudShadeColor: {},
+      cloudSpeed: { min: 0, max: 20, step: 0.1 },
+      cloudWindDeg: { min: 0, max: 360, step: 1 },
+      hazeAmount: { min: 0, max: 1, step: 0.01 },
+      hazeHeight: { min: 0.02, max: 0.6, step: 0.01 },
     }),
   )
   useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {} }))

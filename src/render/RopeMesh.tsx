@@ -35,6 +35,9 @@ const _a = new Vector3()
 const _b = new Vector3()
 const _d = new Vector3()
 const _q = new Quaternion()
+const _eq = new Quaternion()
+const _ep = new Vector3()
+const _eo = new Vector3()
 
 /**
  * Uniform Catmull-Rom through the n+1 particles `pts` (xyz), written to `out` (SAMPLES points).
@@ -122,6 +125,25 @@ export function RopeMesh() {
     const prev = rope.prev
     const cur = rope.cur
     for (let i = 0; i < pts.length; i++) pts[i] = prev[i] + (cur[i] - prev[i]) * a
+    // pin the two ends exactly to the interpolated winch exit and glider cable mount (the rope particles are
+    // interpolated per particle, the bodies by pose, which would otherwise leave a small gap during fast turns)
+    const boat = world.towboat.body
+    _ep.lerpVectors(boat.prevPos, boat.pos, a)
+    _eq.slerpQuaternions(boat.prevQuat, boat.quat, a)
+    _eo.copy(world.towboat.winchPoint).applyQuaternion(_eq).add(_ep)
+    pts[0] = _eo.x
+    pts[1] = _eo.y
+    pts[2] = _eo.z
+    const gl = world.tow.glider
+    if (world.tow.mode === 'glider' && gl.active && !gl.kinematic) {
+      _ep.lerpVectors(gl.body.prevPos, gl.body.pos, a)
+      _eq.slerpQuaternions(gl.body.prevQuat, gl.body.quat, a)
+      gl.mountOffset(_eo).applyQuaternion(_eq).add(_ep)
+      const e = 3 * n
+      pts[e] = _eo.x
+      pts[e + 1] = _eo.y
+      pts[e + 2] = _eo.z
+    }
     sampleRope(pts, n, samples)
 
     // write the instanced segment buffer in place (no allocation)

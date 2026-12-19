@@ -30,6 +30,11 @@ export const config = {
     /** multiplies the box inertia (stability cheat) */
     inertiaScale: 2.0,
     maxThrust: 4500,
+    /** speed hold: forward speed (m/s) targeted at full lever (~87 km/h), thrust gain (N per m/s short of it) and the
+     *  extra thrust available on top of maxThrust (N) */
+    speedHoldTarget: 24,
+    speedHoldGain: 900,
+    speedHoldMax: 5000,
     reverseFactor: 0.3,
     nozzleMaxAngleDeg: 25,
     /** nozzle position (local): stern, below the waterline */
@@ -59,7 +64,7 @@ export const config = {
     /** angular water damping (N m s/rad), body frame */
     rollDamp: 1100,
     pitchDamp: 2200,
-    yawDamp: 1500,
+    yawDamp: 2200,
     /** angular damping while airborne */
     airAngDamp: 1000,
     /** air-time torque aligning the hull with its flight path (N m/rad) */
@@ -70,6 +75,31 @@ export const config = {
     rudder: 60,
     /** roll torque per (yawRate * speed); banks into the turn */
     lean: 20,
+  },
+  tow: {
+    /** arcade: fraction of the rope reaction (force and torque) the BOAT feels; the glider feels all of it */
+    boatReactionScale: 0.35,
+    /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
+    boatPullUpMax: 120,
+    /** kite window: the rope elevation (deg above the boat's horizontal plane) where lift starts to fade, and the
+     *  elevation where it has faded to the limit (the soft cap on the elevation) */
+    windowStartDeg: 35,
+    maxElevationDeg: 55,
+    /** same for the azimuth off the boat's wake direction (deg): the glider stays behind the boat */
+    azimuthStartDeg: 60,
+    azimuthEndDeg: 100,
+    /** the window only acts while the line is tight: it fades in as (winch-mount distance / rope length) goes from this to 1 */
+    tautStart: 0.9,
+    /** damping (1/s) of the glider's forward motion relative to the boat at the azimuth edge (keeps it from overtaking) */
+    windowDamp: 1.5,
+    /** lift multiplier at the edge of the window */
+    windowLiftMin: 0.6,
+    /** nose-down trim added at the edge (deg of commanded alpha) */
+    windowNoseDownDeg: 10,
+    /** extra downward force at the edge, as a fraction of the glider's weight (grows with edge^2) */
+    windowSinkG: 0.4,
+    /** extra downward force (x weight) that ramps in over 8 deg beyond maxElevationDeg: the hard cap */
+    windowHardG: 2,
   },
   rider: {
     /** prone preview: hip height above the plate (m) so the wings clear the boat */
@@ -216,7 +246,7 @@ export const config = {
       /** extra body drag area that does not scale with the fold (m2) */
       bodyCdA: 0.12,
       /** structural / arcade load-factor limit: lift never exceeds this many g */
-      maxG: 1.6,
+      maxG: 2.6,
       /** side force per rad of sideslip (in CL units) */
       CYbeta: 0.8,
       /** pitch: trim alpha (deg), stiffness (N m per Pa per rad), control (N m per Pa at full stick) */
@@ -382,23 +412,48 @@ export const config = {
     respawnDelay: 2,
     respawnLever: 0.4,
   },
+  /** shared by the chase cameras (glider + boat). Stiffnesses are critically-damped spring frequencies (rad/s). */
   flightCam: {
     distance: 9,
     height: 2.6,
-    /** look-at: metres ahead of the glider and above it (puts the glider in the lower third) */
-    lookAhead: 6,
+    /** look-at: metres ahead of the glider (at rest) and above it (puts the glider in the lower third) */
+    lookAhead: 4,
     lookRise: 1.3,
-    yawFollow: 2.5,
-    follow: 6,
-    rollFollow: 0.3,
+    /** spring stiffness: heading (camera swinging round behind the velocity), height (anchor y), offset (pull-back, swing), look target */
+    headingStiff: 3,
+    heightStiff: 5,
+    posStiff: 8,
+    lookStiff: 9,
+    /** velocity look-ahead: seconds of travel added to the look target, capped (m) */
+    lookAheadTime: 0.22,
+    lookAheadMax: 7,
+    /** camera roll as a fraction of the glider bank, and its spring stiffness */
+    bankFollow: 0.25,
+    rollStiff: 5,
+    /** turn swing: camera moves to the outside of a turn by turnSwing m per rad/s of heading rate, capped at swingMax m */
+    turnSwing: 7,
+    swingMax: 3.5,
     /** weight of the boat in the look target when it is far off-axis (0..1) */
-    boatBlend: 0.55,
+    boatBlend: 0.5,
     /** angle (rad) off the view axis where the boat starts to pull the look target, and the ramp width */
     boatAngle: 0.3,
     boatRamp: 0.6,
-    fovMin: 62,
-    fovMax: 76,
-    fovSpeed: 24,
+    /** framing assist: keep the boat inside this fraction of the half field of view; otherwise pull back / raise.
+     *  The most pull-back (m) is framePull0 + framePullPerL * rope length; raise = frameRaise * pull-back */
+    frameFill: 0.8,
+    framePull0: 3,
+    framePullPerL: 0.12,
+    frameRaise: 0.35,
+    frameStiff: 1.5,
+    /** field of view: widens fovMin -> fovMax with speed; kick (deg) on launch / on big accelerations, decays at kickDecay (1/s) */
+    fovMin: 60,
+    fovMax: 75,
+    fovSpeed: 26,
+    fovKickLaunch: 9,
+    fovKickAccel: 0.5,
+    accelThreshold: 4,
+    fovKickMax: 8,
+    kickDecay: 1.6,
     minClearance: 1.5,
     orbitReturn: 3,
   },
@@ -411,23 +466,35 @@ export const config = {
     heightPerAlt: 0.5,
     /** focus weight toward the far end of the rope */
     farWeight: 0.6,
-    follow: 2.5,
+    /** spring stiffness (rad/s) of the focus point and of the heading */
+    follow: 3,
     yawFollow: 2.5,
     minClearance: 1.5,
   },
   followCam: {
     distance: 10.5,
     height: 3.9,
-    lookAhead: 4.5,
-    lookHeight: 1.6,
-    /** yaw follow stiffness (1/s) */
-    yawFollow: 3.5,
-    /** vertical anchor smoothing (1/s) */
-    heightFollow: 4,
+    lookAhead: 3,
+    lookRise: 1.6,
+    headingStiff: 4,
+    heightStiff: 5,
+    posStiff: 8,
+    lookStiff: 9,
+    lookAheadTime: 0.2,
+    lookAheadMax: 6,
+    /** boat lean follow (fraction of the boat's roll) */
+    bankFollow: 0.15,
+    rollStiff: 5,
+    turnSwing: 5,
+    swingMax: 2.5,
     fovMin: 60,
-    fovMax: 72,
-    /** speed (m/s) at which fovMax is reached */
-    fovSpeed: 24,
+    fovMax: 75,
+    fovSpeed: 26,
+    fovKickLaunch: 9,
+    fovKickAccel: 0.5,
+    accelThreshold: 4,
+    fovKickMax: 8,
+    kickDecay: 1.6,
     minClearance: 1.2,
     orbitReturn: 3,
   },
@@ -447,8 +514,42 @@ export const config = {
     /** sky-derived reflection map strength for metals */
     envIntensity: 0.75,
   },
+  sky: {
+    /** the horizon colour is environment.fogColor (the dome blends into the ocean fog) */
+    zenithColor: '#3f7fd0',
+    sunColor: '#fff2d6',
+    /** sun disc angular radius (rad) and glow strength */
+    sunSize: 0.03,
+    sunGlow: 1.0,
+    /** clouds: 0 = clear .. 1 = overcast, size (cloud-plane frequency), edge softness, opacity */
+    cloudCoverage: 0.5,
+    cloudScale: 3,
+    cloudSoftness: 0.35,
+    cloudOpacity: 0.9,
+    cloudColor: '#ffffff',
+    cloudShadeColor: '#9fb0c6',
+    /** drift speed multiplier and direction (deg, 0 = +X) */
+    cloudSpeed: 1.0,
+    cloudWindDeg: 20,
+    /** horizon haze strength and the height (sin of elevation) it reaches up to */
+    hazeAmount: 0.4,
+    hazeHeight: 0.2,
+  },
   camera: {
     debugStart: [25, 12, 25] as [number, number, number],
+    /** seconds to blend between camera modes and on game state changes */
+    blendTime: 0.8,
+    /** the camera never gets closer than this to the wave surface; below clearance + softness the clamp eases in (m) */
+    waterSoftness: 1.2,
+    /** subtle shake (togglable): rotation (deg) / position (m) at full intensity, frequency (Hz), and the weights of
+     *  speed (at fovSpeed), rope tension (fraction of the max) and the boat hitting chop (vertical accel / 10 m/s^2) */
+    shakeEnabled: true,
+    shakeRotDeg: 0.18,
+    shakePosM: 0.02,
+    shakeFreq: 9,
+    shakeSpeed: 0.45,
+    shakeTension: 0.5,
+    shakeChop: 0.6,
   },
   debug: {
     showLeva: false,

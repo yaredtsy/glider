@@ -91,6 +91,16 @@ export class Glider implements TowedBody {
   foldFactor = 0
   cl = 0
   wet = 0
+  /** rope elevation above the boat's horizontal plane and azimuth off the wake (rad), set by the tow system */
+  ropeElevation = 0
+  ropeAzimuth = 0
+  /** 0 (slack) .. 1 (taut) */
+  ropeTaut = 0
+  /** boat horizontal velocity (set by the tow system) */
+  boatVelX = 0
+  boatVelZ = 0
+  /** 0..1 how far past the kite window edge (0 = inside, 1 = at the edge limit); telemetry */
+  windowEdge = 0
   crashed = false
   crashReason: CrashReason = ''
 
@@ -142,6 +152,7 @@ export class Glider implements TowedBody {
     this.launching = false
     this.crashed = false
     this.crashReason = ''
+    this.ropeElevation = this.ropeAzimuth = this.windowEdge = this.ropeTaut = 0
     this.pitchCmd = this.rollCmd = 0
     this.standingHips(boat, _p)
     this.hipsToCg(_r).applyQuaternion(bb.quat)
@@ -249,6 +260,30 @@ export class Glider implements TowedBody {
 
     const V = _vb.length()
     this.airspeed = V
+    // kite window edge: progressively less lift and a nose-down trim as the rope nears the top of the window
+    // (elevation) or the side of it (azimuth off the wake), so the glider settles back behind the boat
+    const tw = config.tow
+    const edge = this.ropeTaut * smooth01((this.ropeElevation - tw.windowStartDeg * DEG) / Math.max(1e-3, (tw.maxElevationDeg - tw.windowStartDeg) * DEG))
+    // sideways / overtaking edge: no lift penalty (a sinking glider only speeds up), but its motion relative to
+    // the boat is damped so it falls back into the wake
+    const edgeAz = smooth01((this.ropeAzimuth - tw.azimuthStartDeg * DEG) / Math.max(1e-3, (tw.azimuthEndDeg - tw.azimuthStartDeg) * DEG))
+    this.windowEdge = Math.max(edge, edgeAz)
+    if (edgeAz > 0) {
+      // only the part of the relative motion that carries the glider forward past the boat (overtaking) is damped
+      const bs = Math.hypot(this.boatVelX, this.boatVelZ)
+      if (bs > 1) {
+        const rel = ((b.vel.x - this.boatVelX) * this.boatVelX + (b.vel.z - this.boatVelZ) * this.boatVelZ) / bs
+        if (rel > 0) {
+          const k = (edgeAz * tw.windowDamp * b.mass * rel) / bs
+          F.x -= k * this.boatVelX
+          F.z -= k * this.boatVelZ
+        }
+      }
+    }
+    const liftScale = 1 - edge * (1 - tw.windowLiftMin)
+    // the kite also sinks back a little at the edge (arcade: keeps it from hovering over the boat)
+    const over = this.ropeTaut * clamp((this.ropeElevation - tw.maxElevationDeg * DEG) / (8 * DEG), 0, 1)
+    F.y -= (edge * edge * tw.windowSinkG + over * tw.windowHardG) * b.mass * g
     const S = c.wingArea * c.liftBoost * fold
     _fl.set(0, 0, 0)
     _tl.set(0, 0, 0)
@@ -275,7 +310,7 @@ export class Glider implements TowedBody {
       // lift: perpendicular to the velocity and the span axis (x): xhat cross vhat = (0, -vz, vy)
       const ln = Math.hypot(ivy, ivz)
       if (ln > 1e-3) {
-        const lm = clamp(q * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g)
+        const lm = clamp(q * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g) * liftScale
         _fl.y += (lm * -ivz) / ln
         _fl.z += (lm * ivy) / ln
       }
@@ -297,7 +332,8 @@ export class Glider implements TowedBody {
       const gamma = Math.atan2(b.vel.y, Math.hypot(b.vel.x, b.vel.z))
       const aTarget =
         (pc >= 0 ? c.trimDeg + pc * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pc * (c.trimDeg - c.minAlphaDeg)) * DEG -
-        clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG)
+        clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG) -
+        edge * tw.windowNoseDownDeg * DEG
       let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
       let tz = -q * c.rollControl * rc + q * c.rollLevel * this.bank + q * c.dihedral * beta
       let ty = -q * c.yawStiff * beta - q * c.yawCoord * rc

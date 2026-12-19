@@ -1,5 +1,6 @@
 import { Color, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
 import { NUM_WAVES } from '../sim/waves'
+import { SKY_GRADIENT_GLSL } from './skyShader'
 
 /**
  * Gerstner wave GLSL, identical math to src/sim/waves.ts:
@@ -41,6 +42,7 @@ void main() {
 
 export const oceanFragmentShader = /* glsl */ `
 ${WAVE_COMMON}
+${SKY_GRADIENT_GLSL}
 uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
 uniform vec3 uSkyHorizon;
@@ -96,7 +98,7 @@ void main() {
   // Sky reflection
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.02);
-  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.5));
+  vec3 sky = skyGradient(R, uSkyHorizon, uSkyZenith); // same gradient as the skydome
   vec3 col = mix(body, sky, fres);
 
   // Sun glints

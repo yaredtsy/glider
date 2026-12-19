@@ -22,6 +22,9 @@ const _p0 = new Vector3()
 const _fa = new Vector3()
 const _fk = new Vector3()
 const _back = new Vector3()
+const _fr = new Vector3()
+const _w0 = new Vector3()
+const _w1 = new Vector3()
 
 /**
  * Owns the rope, the test kite and the winch controls, and steps the tow boat, rider and rope together.
@@ -160,6 +163,37 @@ export class TowSystem {
     this.prevWinchCmd = this.winchCmd
   }
 
+  /**
+   * Rope elevation (rad above the boat's horizontal plane) and azimuth off the boat's wake direction (rad,
+   * 0 = directly behind) of the glider's mount, as seen from the winch. Feeds the kite window edge in the glider.
+   */
+  private updateWindow() {
+    const g = this.glider
+    this.boat.winchWorld(_w0)
+    _w1.subVectors(g.attach, _w0)
+    const horiz = Math.hypot(_w1.x, _w1.z)
+    g.ropeElevation = Math.atan2(_w1.y, Math.max(horiz, 1e-3))
+    // 0 (slack) .. 1 (taut): the kite window only holds the glider while the line is tight
+    const tc = config.tow
+    const d = _w1.length()
+    const x = (d / Math.max(this.rope.L, 1e-3) - tc.tautStart) / Math.max(1e-3, 1 - tc.tautStart)
+    g.ropeTaut = x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x)
+    // the boat's wake direction: the direction it is travelling, reversed (heading when slow)
+    const b = this.boat.body
+    let wx = -b.vel.x
+    let wz = -b.vel.z
+    if (Math.hypot(wx, wz) < 2) {
+      _back.set(0, 0, 1).applyQuaternion(b.quat)
+      wx = _back.x
+      wz = _back.z
+    }
+    // only meaningful when the glider is not almost overhead; azimuth of a vertical rope is undefined
+    const ang = Math.atan2(_w1.x * wz - _w1.z * wx, _w1.x * wx + _w1.z * wz)
+    g.ropeAzimuth = horiz > 1 ? Math.abs(ang) : 0
+    g.boatVelX = b.vel.x
+    g.boatVelZ = b.vel.z
+  }
+
   step(dt: number, t: number) {
     const boat = this.boat
     const b = boat.body
@@ -196,6 +230,8 @@ export class TowSystem {
       rope.payScale = Math.min(draw, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
     } else rope.payScale = 1
     rope.updateWinch(dt)
+    // window geometry for the glider (kite window edge): rope elevation / azimuth relative to the boat's wake
+    if (this.mode === 'glider') this.updateWindow()
     kite.computeForces(t, dt)
     _fb.copy(b.force)
     _tb.copy(b.torque)
@@ -209,11 +245,16 @@ export class TowSystem {
     // rope forces from the previous substep (lag of one substep)
     _fa.copy(rope.lastForceA)
     _fk.copy(rope.lastForceB)
+    const tc = config.tow
     for (let k = 1; k <= S; k++) {
       boat.winchWorld(_a0)
       b.force.copy(_fb)
       b.torque.copy(_tb)
-      b.addForceAtPoint(_fa, _a0)
+      // arcade: the boat feels only a fraction of the rope reaction, and its upward share is capped so the
+      // stern (nozzle) is never lifted out of the water by the kite
+      _fr.copy(_fa).multiplyScalar(tc.boatReactionScale)
+      if (_fr.y > tc.boatPullUpMax) _fr.y = tc.boatPullUpMax
+      b.addForceAtPoint(_fr, _a0)
       b.integrate(h)
       kite.integrate(h, _fk)
       boat.winchWorld(_a1)

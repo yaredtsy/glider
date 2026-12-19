@@ -177,7 +177,7 @@ describe('Towed flight', () => {
     })
     log('climb L100 W=0.5: hands-off alt', startAlt, 'maxAlt', maxAlt, 'reached 50 m at', tReach, 'peak T', maxT, 'boat', s.boat.speed, 'rope angle', Math.asin(maxAlt / 100) / rad(1))
     expect(maxAlt).toBeGreaterThan(50)
-    expect(maxAlt).toBeGreaterThan(startAlt + 10) // W climbs beyond the hands-off altitude
+    expect(maxAlt).toBeGreaterThan(startAlt) // the kite window already caps the hands-off altitude near the top of the window
     expect(maxT).toBeLessThan(config.rope.maxTension)
     expect(s.g.crashed).toBe(false)
   })
@@ -276,6 +276,97 @@ describe('Turns on tow', () => {
     log('moderate turn L60: boat R', r.rb, 'glider R', r.rg, 'min speed', r.minSpeed, 'mean', r.meanSpeed, r.state)
     expect(r.state).toBe('TOWED')
     expect(r.minSpeed).toBeGreaterThan(15)
+  })
+})
+
+/** boat alone, full lever, straight: free-running forward speed after 30 s */
+function freeSpeed(): number {
+  const b = new TowBoat()
+  b.controls.throttle = 1
+  for (let i = 0; i < 30 * 60; i++) b.step(DT, i * DT)
+  return b.forwardSpeed
+}
+
+describe('Planted boat', () => {
+  it('towing at L = 20 / 60 / 100 in moderate and hard turns with W held: boat > 70 % of free speed, no spin-out, nozzle wet', () => {
+    const free = freeSpeed()
+    log('free-running boat speed', free, 'm/s', free * 3.6, 'km/h')
+    expect(free).toBeGreaterThan(21)
+    for (const L of [20, 60, 100]) {
+      for (const steer of [0.3, 0.6]) {
+        const s = towedAt(L, 4)
+        s.game.input.pitch = 1
+        s.game.input.steer = steer
+        let minSpeed = 1e9
+        let maxYaw = 0
+        let minNozzle = 1
+        let sum = 0
+        let n = 0
+        s.run(25) // settle into the turn
+        s.run(15, () => {
+          minSpeed = Math.min(minSpeed, s.boat.speed)
+          maxYaw = Math.max(maxYaw, Math.abs(s.boat.yawRate))
+          minNozzle = Math.min(minNozzle, s.boat.nozzleWet)
+          sum += s.boat.speed
+          n++
+        })
+        log(`L=${L} steer=${steer}: boat min ${minSpeed.toFixed(1)} mean ${(sum / n).toFixed(1)} (free ${free.toFixed(1)}) yaw max ${maxYaw.toFixed(2)} nozzle min ${minNozzle.toFixed(2)} state ${s.game.state} elev ${(s.g.ropeElevation / rad(1)).toFixed(0)}`)
+        expect(s.game.state).toBe('TOWED')
+        expect(minSpeed).toBeGreaterThan(0.7 * free)
+        expect(maxYaw).toBeLessThan(2)
+        expect(minNozzle).toBeGreaterThan(0.3)
+        expect(s.nan()).toBe(false)
+      }
+    }
+  })
+})
+
+describe('Kite window', () => {
+  it('holding W for 30 s at L = 20 / 50 / 100: rope elevation <= 58 deg and the glider stays behind the boat', () => {
+    for (const L of [20, 50, 100]) {
+      const s = towedAt(L, 4)
+      s.game.input.pitch = 1
+      let maxElev = 0
+      let maxAz = 0
+      let minBehind = 1e9
+      s.run(30, () => {
+        if (s.game.state !== 'TOWED') return
+        s.boat.winchWorld(_v)
+        const dx = s.g.attach.x - _v.x
+        const dz = s.g.attach.z - _v.z
+        const dy = s.g.attach.y - _v.y
+        const h = Math.hypot(dx, dz)
+        maxElev = Math.max(maxElev, Math.atan2(dy, h))
+        const bv = s.boat.body.vel
+        const bs = Math.hypot(bv.x, bv.z)
+        // distance behind the boat along its wake direction
+        const behind = (-dx * bv.x - dz * bv.z) / Math.max(bs, 1e-3)
+        minBehind = Math.min(minBehind, behind)
+        maxAz = Math.max(maxAz, Math.acos(Math.min(1, Math.max(-1, behind / Math.max(h, 1e-3)))))
+      })
+      log(`W hold L=${L}: max elev ${(maxElev / rad(1)).toFixed(1)} max azimuth ${(maxAz / rad(1)).toFixed(1)} min behind ${minBehind.toFixed(1)} state ${s.game.state} alt ${s.g.altitude.toFixed(1)}`)
+      expect(s.game.state).toBe('TOWED')
+      expect(maxElev).toBeLessThanOrEqual(rad(58))
+      expect(minBehind).toBeGreaterThan(0)
+      expect(maxAz).toBeLessThan(rad(60))
+    }
+  })
+
+  it('short-rope launch: the glider trails back and up, never overhead', () => {
+    const s = make()
+    s.game.lever = 1
+    s.run(20, undefined, () => s.boat.speed > config.game.launchSpeed + 0.5)
+    s.game.input.action = true
+    s.step()
+    let maxElev = 0
+    s.run(8, () => {
+      s.boat.winchWorld(_v)
+      const dx = s.g.attach.x - _v.x
+      const dz = s.g.attach.z - _v.z
+      maxElev = Math.max(maxElev, Math.atan2(s.g.attach.y - _v.y, Math.hypot(dx, dz)))
+    })
+    log('launch max rope elevation', maxElev / rad(1))
+    expect(maxElev).toBeLessThanOrEqual(rad(58))
   })
 })
 
@@ -580,12 +671,12 @@ describe('Player path (sea state 1)', () => {
     b.angVel.set(0, 0, 0)
   }
 
-  it('a gentle touch-down at 18 m/s (1.5 m/s sink, 8 deg bank) skims: no crash, W climbs away again', () => {
+  it('a gentle touch-down at 22 m/s (1.5 m/s sink, 8 deg bank) skims: no crash, W climbs away again', () => {
     const s = launch()
     s.run(14)
     expect(s.game.state).toBe('TOWED')
-    // a gentle descent onto the water at 18 m/s (the boat tows at ~20)
-    place(s, 0.7, 18, -1.5, 8)
+    // a gentle descent onto the water at 22 m/s (the boat tows at ~24 with its speed hold)
+    place(s, 0.7, 22, -1.5, 8)
     s.game.input.pitch = 0
     let wetMax = 0
     let kq = 0

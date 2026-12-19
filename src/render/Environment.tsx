@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Sky } from '@react-three/drei'
 import {
   BackSide,
   Color,
@@ -15,12 +14,20 @@ import {
   type DirectionalLight,
 } from 'three'
 import { config } from '../game/config'
+import { createSkyUniforms, SKY_GRADIENT_GLSL, skyFragmentShader, skyVertexShader } from './skyShader'
 import { getSunDirection } from './sun'
 
 const _sun = new Vector3()
+/** the dome is centred on the camera; it must stay inside the camera far plane (6000) */
+const DOME_RADIUS = 3500
+/** base drift of the cloud plane (cloud-plane units per second at cloudSpeed = 1) */
+const WIND_BASE = 0.02
 
-/** Small gradient-sky scene (horizon = fog colour, zenith blue, sea below) baked once into a PMREM map. */
-function buildEnvScene(horizon: string, sun: Vector3): Scene {
+/**
+ * Small scene baked once into a PMREM map: the same gradient as the skydome (horizon = fog colour, zenith from
+ * config.sky) plus a bright sun disc, and a sea-coloured lower half. Clouds are left out (they are soft and slow).
+ */
+function buildEnvScene(sun: Vector3): Scene {
   const scene = new Scene()
   const sky = new Mesh(
     new SphereGeometry(50, 32, 16),
@@ -28,17 +35,17 @@ function buildEnvScene(horizon: string, sun: Vector3): Scene {
       side: BackSide,
       depthWrite: false,
       uniforms: {
-        uHorizon: { value: new Color(horizon) },
-        uZenith: { value: new Color('#4f8fd6') },
-        uSea: { value: new Color('#1d6f93') },
+        uHorizon: { value: new Color(config.environment.fogColor) },
+        uZenith: { value: new Color(config.sky.zenithColor) },
+        uSea: { value: new Color(config.ocean.deepColor).lerp(new Color(config.environment.fogColor), 0.35) },
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader:
-        'uniform vec3 uHorizon; uniform vec3 uZenith; uniform vec3 uSea; varying vec3 vP;' +
-        'void main(){ float h = normalize(vP).y;' +
-        'vec3 up = mix(uHorizon, uZenith, pow(clamp(h,0.0,1.0), 0.55));' +
-        'vec3 dn = mix(uHorizon, uSea, pow(clamp(-h*2.0,0.0,1.0), 0.7));' +
-        'gl_FragColor = vec4(h >= 0.0 ? up : dn, 1.0); }',
+        `${SKY_GRADIENT_GLSL} uniform vec3 uHorizon; uniform vec3 uZenith; uniform vec3 uSea; varying vec3 vP;` +
+        'void main(){ vec3 d = normalize(vP);' +
+        'vec3 up = skyGradient(d, uHorizon, uZenith);' +
+        'vec3 dn = mix(uHorizon, uSea, pow(clamp(-d.y*2.0,0.0,1.0), 0.7));' +
+        'gl_FragColor = vec4(d.y >= 0.0 ? up : dn, 1.0); }',
     }),
   )
   scene.add(sky)
@@ -49,10 +56,67 @@ function buildEnvScene(horizon: string, sun: Vector3): Scene {
   return scene
 }
 
+/** The skydome: an inverted sphere that follows the camera, drawn first with no depth. */
+function SkyDome() {
+  const mesh = useRef<Mesh>(null)
+  const camera = useThree((s) => s.camera)
+  const { geometry, material } = useMemo(() => {
+    const geometry = new SphereGeometry(1, 48, 24)
+    const material = new ShaderMaterial({
+      uniforms: createSkyUniforms(),
+      vertexShader: skyVertexShader,
+      fragmentShader: skyFragmentShader,
+      side: BackSide,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false, // the horizon must equal the (un-tonemapped) fog colour
+    })
+    return { geometry, material }
+  }, [])
+  const cache = useRef({ horizon: '', zenith: '', sun: '', cloud: '', shade: '' })
+
+  useEffect(
+    () => () => {
+      geometry.dispose()
+      material.dispose()
+    },
+    [geometry, material],
+  )
+
+  useFrame((state) => {
+    const m = mesh.current
+    if (!m) return
+    m.position.copy(camera.position)
+    const u = material.uniforms
+    const sk = config.sky
+    const c = cache.current
+    if (c.horizon !== config.environment.fogColor) (u.uHorizon.value as Color).set((c.horizon = config.environment.fogColor))
+    if (c.zenith !== sk.zenithColor) (u.uZenith.value as Color).set((c.zenith = sk.zenithColor))
+    if (c.sun !== sk.sunColor) (u.uSunColor.value as Color).set((c.sun = sk.sunColor))
+    if (c.cloud !== sk.cloudColor) (u.uCloudColor.value as Color).set((c.cloud = sk.cloudColor))
+    if (c.shade !== sk.cloudShadeColor) (u.uCloudShade.value as Color).set((c.shade = sk.cloudShadeColor))
+    getSunDirection(u.uSunDir.value as Vector3)
+    // clouds drift on the render clock (they are not part of the simulation)
+    u.uTime.value = state.clock.elapsedTime
+    const wd = (sk.cloudWindDeg * Math.PI) / 180
+    u.uWind.value.set(Math.cos(wd) * WIND_BASE * sk.cloudSpeed, Math.sin(wd) * WIND_BASE * sk.cloudSpeed)
+    u.uCoverage.value = sk.cloudCoverage
+    u.uCloudScale.value = sk.cloudScale
+    u.uCloudSoft.value = sk.cloudSoftness
+    u.uCloudOpacity.value = sk.cloudOpacity
+    u.uSunSize.value = sk.sunSize
+    u.uSunGlow.value = sk.sunGlow
+    u.uHaze.value = sk.hazeAmount
+    u.uHazeHeight.value = sk.hazeHeight
+  })
+
+  return <mesh ref={mesh} geometry={geometry} material={material} scale={DOME_RADIUS} renderOrder={-1000} frustumCulled={false} />
+}
+
 export function Environment() {
   const scene = useThree((s) => s.scene)
   const light = useRef<DirectionalLight>(null)
-  const skyRef = useRef<{ material: { uniforms: { sunPosition: { value: Vector3 } } } }>(null)
   const fogColor = useRef('')
   const gl = useThree((s) => s.gl)
 
@@ -60,7 +124,7 @@ export function Environment() {
   useEffect(() => {
     const pmrem = new PMREMGenerator(gl)
     getSunDirection(_sun)
-    const envScene = buildEnvScene(config.environment.fogColor, _sun)
+    const envScene = buildEnvScene(_sun)
     const rt = pmrem.fromScene(envScene, 0.02)
     scene.environment = rt.texture
     envScene.traverse((o) => {
@@ -87,8 +151,6 @@ export function Environment() {
       l.target.position.copy(camera.position)
       l.target.updateMatrixWorld()
     }
-    const sky = skyRef.current
-    if (sky) sky.material.uniforms.sunPosition.value.copy(_sun)
     scene.environmentIntensity = config.environment.envIntensity
     const fog = scene.fog as FogExp2
     fog.density = config.environment.fogDensity
@@ -100,16 +162,7 @@ export function Environment() {
 
   return (
     <>
-      <Sky
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ref={skyRef as any}
-        distance={3000}
-        sunPosition={[0, 1, 0]}
-        turbidity={3}
-        rayleigh={1.2}
-        mieCoefficient={0.004}
-        mieDirectionalG={0.85}
-      />
+      <SkyDome />
       <hemisphereLight args={['#bfdcff', '#2a86b0', 0.55]} />
       <directionalLight ref={light} intensity={2.6} color="#fff4e0" />
     </>
