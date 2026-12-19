@@ -1,0 +1,66 @@
+import { useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
+import { config } from '../game/config'
+import { FIXED_DT, loop } from '../game/loop'
+import { world } from '../sim/world'
+import { writeWaveUniforms } from '../sim/waves'
+import { createOceanUniforms, oceanFragmentShader, oceanVertexShader } from './oceanShader'
+import { getSunDirection } from './sun'
+
+export function Ocean() {
+  const meshRef = useRef<Mesh>(null)
+  const camera = useThree((s) => s.camera)
+  const { size, segments } = config.ocean
+
+  const geometry = useMemo(() => {
+    const g = new PlaneGeometry(size, size, segments, segments)
+    g.rotateX(-Math.PI / 2)
+    return g
+  }, [size, segments])
+
+  const material = useMemo(
+    () =>
+      new ShaderMaterial({
+        uniforms: createOceanUniforms(),
+        vertexShader: oceanVertexShader,
+        fragmentShader: oceanFragmentShader,
+        fog: true,
+      }),
+    [],
+  )
+
+  const cache = useRef({ deep: '', shallow: '', sky: '' })
+  const spacing = size / segments
+
+  useFrame(() => {
+    const mesh = meshRef.current
+    if (!mesh) return
+    // Snap to the vertex grid so the sampling lattice never moves relative to the waves.
+    mesh.position.x = Math.round(camera.position.x / spacing) * spacing
+    mesh.position.z = Math.round(camera.position.z / spacing) * spacing
+
+    const u = material.uniforms
+    // Water state matching the interpolated body poses: sim time minus the un-simulated remainder.
+    u.uTime.value = world.time - (1 - loop.alpha) * FIXED_DT
+    writeWaveUniforms(u.uWaveA.value as Vector4[], u.uWaveB.value as Vector4[])
+    getSunDirection(u.uSunDir.value)
+    u.uFoam.value = config.ocean.foamAmount
+    u.uSunSpec.value = config.ocean.sunSpecular
+    const c = cache.current
+    if (c.deep !== config.ocean.deepColor) {
+      c.deep = config.ocean.deepColor
+      ;(u.uDeepColor.value as Color).set(c.deep)
+    }
+    if (c.shallow !== config.ocean.shallowColor) {
+      c.shallow = config.ocean.shallowColor
+      ;(u.uShallowColor.value as Color).set(c.shallow)
+    }
+    if (c.sky !== config.environment.fogColor) {
+      c.sky = config.environment.fogColor
+      ;(u.uSkyHorizon.value as Color).set(c.sky)
+    }
+  })
+
+  return <mesh ref={meshRef} geometry={geometry} material={material} frustumCulled={false} />
+}
