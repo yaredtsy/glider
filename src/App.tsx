@@ -9,8 +9,10 @@ import { Environment } from './render/Environment'
 import { Ocean } from './render/Ocean'
 import { Buoys } from './render/Buoys'
 import { Landmarks } from './render/Landmarks'
+import { RopeMesh } from './render/RopeMesh'
 import { RiderGliderRig } from './render/RiderGliderRig'
 import { TowBoatMesh } from './render/TowBoatMesh'
+import { TestKiteMesh } from './render/TestKiteMesh'
 import { WaterFx } from './render/WaterFx'
 import { Hud } from './ui/Hud'
 import { HudUpdater } from './ui/HudUpdater'
@@ -36,6 +38,8 @@ export default function App() {
         <Buoys />
         <TowBoatMesh />
         <RiderGliderRig />
+        <RopeMesh />
+        <TestKiteMesh />
         <WaterFx />
         <CameraRig mode={cameraMode} />
         <HudUpdater />

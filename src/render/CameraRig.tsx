@@ -24,6 +24,66 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 /** Frame-rate independent exponential smoothing factor. */
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
 
+type CamState = { towInit: boolean; tYaw: number; fx: number; fy: number; fz: number; tFov: number }
+const _boat = new Vector3()
+const _far = new Vector3()
+
+/**
+ * Tow camera: behind and above the boat, framing both the boat and the far end of the rope. It looks at a
+ * point weighted toward the far end; distance and height grow with rope length and kite altitude.
+ */
+function towCamera(cam: PerspectiveCamera, st: CamState, rawDt: number) {
+  const c = config.towCam
+  const dt = Math.min(rawDt, 0.1)
+  const a = loop.alpha
+  const tow = world.tow
+  const body = world.towboat.body
+  _boat.lerpVectors(body.prevPos, body.pos, a)
+  _q.slerpQuaternions(body.prevQuat, body.quat, a)
+  _fwd.set(0, 0, -1).applyQuaternion(_q)
+  const flat = Math.hypot(_fwd.x, _fwd.z)
+  const targetYaw = flat > 0.2 ? Math.atan2(-_fwd.x, -_fwd.z) : st.tYaw
+  tow.rope.renderPoint(tow.rope.n, a, _far)
+  const w = tow.mode === 'kite' ? c.farWeight : 0
+  const tx = _boat.x + (_far.x - _boat.x) * w
+  const ty = _boat.y + (_far.y - _boat.y) * w
+  const tz = _boat.z + (_far.z - _boat.z) * w
+  if (!st.towInit) {
+    st.tYaw = targetYaw
+    st.fx = tx
+    st.fy = ty
+    st.fz = tz
+    st.tFov = cam.fov
+    st.towInit = true
+  }
+  st.tYaw += wrapAngle(targetYaw - st.tYaw) * damp(c.yawFollow, dt)
+  const k = damp(c.follow, dt)
+  st.fx += (tx - st.fx) * k
+  st.fy += (ty - st.fy) * k
+  st.fz += (tz - st.fz) * k
+
+  const L = tow.rope.L
+  const alt = tow.mode === 'kite' ? Math.max(0, _far.y - heightAt(_far.x, _far.z, world.time)) : 0
+  const back = c.back0 + c.backPerL * L
+  const height = c.height0 + c.heightPerL * L + c.heightPerAlt * alt
+  const fx = -Math.sin(st.tYaw)
+  const fz = -Math.cos(st.tYaw)
+  const cx = st.fx - fx * back
+  const cz = st.fz - fz * back
+  let cy = st.fy + height
+  const floor = heightAt(cx, cz, world.time) + c.minClearance
+  if (cy < floor) cy = floor
+  cam.position.set(cx, cy, cz)
+  cam.lookAt(st.fx, st.fy + 0.5, st.fz)
+  // wider lens for long lines
+  const fov = MathUtils.clamp(60 + L * 0.12, 60, 74)
+  st.tFov += (fov - st.tFov) * damp(2, dt)
+  if (Math.abs(cam.fov - st.tFov) > 0.01) {
+    cam.fov = st.tFov
+    cam.updateProjectionMatrix()
+  }
+}
+
 /**
  * Camera modes. Chase (default) follows the boat's yaw only; right-drag orbits and springs back.
  * Debug is a free orbit camera. `C` toggles (see SimRunner).
@@ -31,7 +91,7 @@ const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
 export function CameraRig({ mode }: { mode: CameraMode }) {
   const controls = useRef<ElementRef<typeof OrbitControls>>(null)
   const st = useMemo(
-    () => ({ yaw: 0, init: false, anchorY: 0, orbitYaw: 0, orbitPitch: 0, fov: 60, lastMode: '' as CameraMode | '', inspectInit: false }),
+    () => ({ yaw: 0, init: false, anchorY: 0, orbitYaw: 0, orbitPitch: 0, fov: 60, lastMode: '' as CameraMode | '', inspectInit: false, towInit: false, tYaw: 0, fx: 0, fy: 0, fz: 0, tFov: 62 }),
     [],
   )
 
@@ -81,6 +141,13 @@ export function CameraRig({ mode }: { mode: CameraMode }) {
       return
     }
     st.inspectInit = false
+    if (mode === 'tow') {
+      towCamera(cam, st, rawDt)
+      st.lastMode = mode
+      st.init = false
+      return
+    }
+    st.towInit = false
     if (mode !== 'chase') {
       if (st.lastMode !== mode && cam.fov !== 60) {
         cam.fov = 60

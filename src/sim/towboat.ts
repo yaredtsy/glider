@@ -103,6 +103,15 @@ export class TowBoat {
 
   /** Advance one fixed step including integration. `t` is world time. */
   step(dt: number, t: number) {
+    this.applyForces(dt, t)
+    this.body.integrate(dt)
+  }
+
+  /**
+   * Smooth the inputs and accumulate every force/torque (gravity, buoyancy, hydro, thrust) into the body,
+   * WITHOUT integrating. The tow system holds these constant and substeps the integration with the rope.
+   */
+  applyForces(dt: number, t: number) {
     this.refreshGeometry()
     const c = config.towboat
     const b = this.body
@@ -202,8 +211,6 @@ export class TowBoat {
       b.dirToWorld(_dir.multiplyScalar(mag), _f)
       b.addForceAtPoint(_f, _p)
     }
-
-    b.integrate(dt)
   }
 
   /** World position of the rider stand point. */

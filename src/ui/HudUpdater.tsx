@@ -22,6 +22,14 @@ export function HudUpdater() {
         steer: Math.round(world.towboat.steer * 100) / 100,
         planing: world.towboat.planing > 0.5,
         wingFold: Math.round(world.rider.fold * 100) / 100,
+        towMode: world.tow.mode,
+        ropeLength: Math.round(world.tow.rope.L * 10) / 10,
+        ropeTarget: Math.round(world.tow.rope.targetLength * 10) / 10,
+        reelState: world.tow.rope.reelState,
+        tension: Math.round(Math.max(world.tow.rope.tensionA, world.tow.rope.tensionB)),
+        maxTension: config.rope.maxTension,
+        kiteAltitude: Math.round(world.tow.kite.altitude * 10) / 10,
+        kiteAirspeedKmh: Math.round(world.tow.kite.airspeed * 3.6),
       })
       a.t = 0
       a.frames = 0

@@ -146,6 +146,47 @@ export function DebugPanel() {
       orbitReturn: { min: 0.5, max: 10, step: 0.1 },
     }),
   )
+  useControls('Rope', () =>
+    bind(config.rope, {
+      substeps: { min: 2, max: 20, step: 1 },
+      iterations: { min: 1, max: 4, step: 1 },
+      density: { min: 0.02, max: 0.3, step: 0.005 },
+      EA: { min: 20000, max: 600000, step: 1000 },
+      dampTime: { min: 0, max: 0.1, step: 0.001 },
+      airDamp: { min: 0, max: 2, step: 0.01 },
+      buoyancy: { min: 0.5, max: 3, step: 0.05 },
+      waterLin: { min: 0, max: 20, step: 0.1 },
+      waterQuad: { min: 0, max: 5, step: 0.05 },
+      maxTension: { min: 1000, max: 20000, step: 100 },
+      maxPayRate: { min: 1, max: 20, step: 0.5 },
+      maxReelRate: { min: 1, max: 20, step: 0.5 },
+      winchPower: { min: 500, max: 20000, step: 100 },
+      kiteLength: { min: 3, max: 140, step: 1 },
+    }),
+  )
+  useControls('Test kite', () =>
+    bind(config.kite, {
+      mass: { min: 20, max: 300, step: 1 },
+      area: { min: 0.5, max: 8, step: 0.05 },
+      CL: { min: 0, max: 1.6, step: 0.01 },
+      liftSlope: { min: 0, max: 6, step: 0.05 },
+      CD: { min: 0.02, max: 0.6, step: 0.005 },
+      waterLin: { min: 0, max: 200, step: 1 },
+      waterQuad: { min: 0, max: 20, step: 0.1 },
+    }),
+  )
+  useControls('Tow camera', () =>
+    bind(config.towCam, {
+      back0: { min: 3, max: 40, step: 0.5 },
+      backPerL: { min: 0, max: 1, step: 0.01 },
+      height0: { min: 1, max: 20, step: 0.1 },
+      heightPerL: { min: 0, max: 0.5, step: 0.005 },
+      heightPerAlt: { min: 0, max: 1.5, step: 0.01 },
+      farWeight: { min: 0, max: 1, step: 0.01 },
+      follow: { min: 0.5, max: 10, step: 0.1 },
+      yawFollow: { min: 0.5, max: 10, step: 0.1 },
+    }),
+  )
   useControls('Ocean', () =>
     bind(config.ocean, {
       deepColor: {},

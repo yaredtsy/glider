@@ -17,6 +17,8 @@ const approach = (cur: number, target: number, rate: number, dt: number) => {
 }
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
 
+/** standing hip height above the plate (m), matches riderModel's hipStand */
+const STAND_HIP = 0.91
 const _v = new Vector3()
 const _l = new Vector3()
 
@@ -47,6 +49,13 @@ export class RiderState {
   readonly mountPoint = new Vector3()
   readonly gripLeft = new Vector3()
   readonly gripRight = new Vector3()
+
+  /** Boat-local position of the cable mount while standing on the plate (hip height + mount offset). */
+  dockedMountLocal(boat: TowBoat, out: Vector3): Vector3 {
+    // glider frame (gx, gy, gz) -> pelvis frame (gx, -gz, gy); pelvis sits STAND_HIP above the plate
+    const m = this.mountPoint
+    return out.set(boat.plateStandPoint.x + m.x, boat.plateStandPoint.y + STAND_HIP - m.z, boat.plateStandPoint.z + m.y)
+  }
 
   private prevFwd = 0
   private prevVy = 0

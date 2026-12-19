@@ -4,6 +4,7 @@ import { applyBuoyancy, buoyancyParamsFor, hullPoints, type BuoyancyParams } fro
 import { RigidBody } from './rigidBody'
 import { RiderState } from './rider'
 import { TowBoat } from './towboat'
+import { TowSystem } from './tow'
 import { heightAt } from './waves'
 
 export interface Buoy {
@@ -55,6 +56,7 @@ export class World {
   time = 0
   towboat = new TowBoat()
   rider = new RiderState()
+  tow = new TowSystem(this.towboat, this.rider)
   buoys: Buoy[] = []
   /** Static scenery for orientation (no physics). */
   landmarks: Landmark[] = []
@@ -96,6 +98,7 @@ export class World {
     this.time = 0
     this.towboat.reset()
     this.rider.reset()
+    this.tow.reset()
     for (const b of this.buoys) {
       _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
       _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
@@ -105,8 +108,7 @@ export class World {
 
   step(dt: number) {
     const g = config.sim.gravity
-    this.towboat.step(dt, this.time)
-    this.rider.step(dt, this.towboat)
+    this.tow.step(dt, this.time)
     for (const b of this.buoys) {
       // buoyancy params depend on tunables; recompute so leva changes apply live
       b.buoyancy = buoyancyParamsFor(b.body.mass, b.points.length, config.buoyancy, g, b.buoyancy)

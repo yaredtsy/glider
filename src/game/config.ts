@@ -204,6 +204,85 @@ export const config = {
       rollOverride: 0,
     },
   },
+  rope: {
+    /** segments (particles = segments + 1). Read at construction. */
+    segments: 32,
+    /** XPBD substeps per 60 Hz step */
+    substeps: 10,
+    /** Newton iterations of the (tridiagonal-solved) XPBD system per substep */
+    iterations: 2,
+    /** linear density (kg/m) */
+    density: 0.06,
+    /** axial stiffness EA (N): 4 kN -> 2.5 % stretch */
+    EA: 160000,
+    /** rope diameter (m) for air drag */
+    diameter: 0.009,
+    airCd: 1.2,
+    airDensity: 1.2,
+    /** extra linear air/structural damping (1/s) */
+    airDamp: 0.15,
+    /** axial damping time tau = c / k (s): Kelvin-Voigt damping of every segment (kills axial ringing) */
+    dampTime: 0.03,
+    /** net buoyancy at full immersion, in multiples of the rope weight (floats when > 1) */
+    buoyancy: 1.6,
+    /** immersion depth for full wetness (m) */
+    wetDepth: 0.05,
+    /** water drag rate (1/s) = waterLin + waterQuad * |v_rel| */
+    waterLin: 3,
+    waterQuad: 0.8,
+    /** the end force is clamped to this (N). Becomes the weak link in Phase 6 */
+    maxTension: 8000,
+    /** HUD warning fraction */
+    warnFrac: 0.85,
+    minLength: 3,
+    maxLength: 140,
+    maxPayRate: 8,
+    maxReelRate: 8,
+    /** winch power (W): reel rate = min(maxReelRate, power / tension) */
+    winchPower: 4000,
+    /** winch speed change limit (m/s^2) */
+    winchAccel: 20,
+    /** extra rope length beyond the winch -> mount distance while docked (m) */
+    dockedSlack: 0.3,
+    /** rope length when the kite test is started (m) */
+    kiteLength: 25,
+  },
+  kite: {
+    mass: 95,
+    area: 3.6,
+    CL: 0.9,
+    /** lift lost per rad of climb angle (heave damping) */
+    liftSlope: 2,
+    CD: 0.15,
+    airDensity: 1.2,
+    /** rest draft of the floating kite (m) */
+    draft: 0.1,
+    /** water drag: linear (N s/m) and quadratic (N s^2/m^2) */
+    waterLin: 40,
+    waterQuad: 1.2,
+    /** planing: speed (m/s) where the drag cut starts / is complete, fraction of drag removed, and the
+     *  lift (fraction of weight) when fully planing */
+    planeStart: 5,
+    planeFull: 16,
+    planeDragCut: 0.7,
+    planeLift: 0.5,
+    /** visual bank (rad) per m/s^2 of lateral acceleration, max (deg) */
+    bankPerAccel: 0.06,
+    bankMaxDeg: 50,
+  },
+  towCam: {
+    /** camera distance behind the focus = back0 + backPerL * L (m) */
+    back0: 8,
+    backPerL: 0.35,
+    height0: 3.5,
+    heightPerL: 0.1,
+    heightPerAlt: 0.5,
+    /** focus weight toward the far end of the rope */
+    farWeight: 0.6,
+    follow: 2.5,
+    yawFollow: 2.5,
+    minClearance: 1.5,
+  },
   followCam: {
     distance: 10.5,
     height: 3.9,

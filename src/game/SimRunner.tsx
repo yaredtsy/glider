@@ -1,10 +1,13 @@
 import { useFrame } from '@react-three/fiber'
 import { config } from './config'
-import { applyBoatControls } from './controls'
+import { applyBoatControls, applyTowControls } from './controls'
 import { input } from './input'
 import { loop } from './loop'
 import { useGame } from './store'
 import { world } from '../sim/world'
+
+/** metres of target length per wheel delta unit (one notch = 100) */
+const WHEEL_M_PER_UNIT = 0.04
 
 /** The single driver of the simulation: fixed-step loop + global hotkeys. Priority -1 runs before render-side frames. */
 export function SimRunner() {
@@ -14,9 +17,17 @@ export function SimRunner() {
     if (input.consumePressed('KeyG')) world.rider.toggleFold()
     if (input.consumePressed('KeyH')) world.rider.togglePose()
     if (input.consumePressed('KeyC')) useGame.getState().cycleCamera()
+    if (input.consumePressed('KeyK')) {
+      world.tow.toggleKite(world.time)
+      if (world.tow.mode === 'kite') useGame.getState().setCamera('tow')
+    }
+    // wheel: scroll toward you (deltaY > 0) pays out. The orbit cameras use the wheel for zoom instead.
+    const cam = useGame.getState().cameraMode
+    if (input.wheel !== 0 && cam !== 'inspect' && cam !== 'debug') world.tow.nudgeTarget(input.wheel * WHEEL_M_PER_UNIT)
     if (input.consumePressed('Backquote')) config.debug.showLeva = !config.debug.showLeva
     const n = loop.advance(delta, (dt) => {
       applyBoatControls(world.towboat)
+      applyTowControls(world.tow)
       world.step(dt)
       input.endStep() // edges are visible to exactly one sim step
     })

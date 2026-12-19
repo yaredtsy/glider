@@ -64,6 +64,71 @@ function SteerIndicator({ value }: { value: number }) {
   )
 }
 
+function TensionBar({ value, max }: { value: number; max: number }) {
+  const f = Math.max(0, Math.min(1, value / max))
+  const color = f > 0.85 ? '#ff5a4a' : f > 0.6 ? '#ffb347' : '#6bf0a8'
+  return (
+    <div style={{ position: 'relative', width: 190, height: 9, borderRadius: 5, background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: `${f * 100}%`, background: color, transition: 'background .15s' }} />
+      {[0.6, 0.85].map((m) => (
+        <div key={m} style={{ position: 'absolute', top: 0, bottom: 0, left: `${m * 100}%`, width: 1, background: 'rgba(255,255,255,.4)' }} />
+      ))}
+    </div>
+  )
+}
+
+function Towline() {
+  const mode = useHud((s) => s.towMode)
+  const L = useHud((s) => s.ropeLength)
+  const target = useHud((s) => s.ropeTarget)
+  const reel = useHud((s) => s.reelState)
+  const tension = useHud((s) => s.tension)
+  const maxT = useHud((s) => s.maxTension)
+  const alt = useHud((s) => s.kiteAltitude)
+  const spd = useHud((s) => s.kiteAirspeedKmh)
+  const kite = mode === 'kite'
+  const f = tension / maxT
+  const warn = f > 0.85
+  const reelColor = reel === 'OUT' ? '#33d6ff' : reel === 'IN' ? '#ffb347' : '#5d7a8e'
+  return (
+    <div style={{ ...base, ...panel, top: 14, right: 14, padding: '10px 16px 12px', minWidth: 214, display: 'grid', gap: 7 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <div style={label}>Towline</div>
+        <div style={{ ...label, color: kite ? '#ffb347' : '#5d7a8e' }}>{kite ? 'Kite test' : 'Docked'}</div>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <div style={{ fontSize: 26, fontWeight: 600, lineHeight: 1 }}>
+          {L.toFixed(1)}
+          <span style={{ fontSize: 13, color: '#7fa6c0', fontWeight: 400 }}>{kite ? ` / ${target.toFixed(0)} m` : ' m'}</span>
+        </div>
+        <div style={{ ...label, color: kite ? reelColor : '#5d7a8e' }}>{kite ? `Winch ${reel}` : 'Winch locked'}</div>
+      </div>
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div style={label}>Tension</div>
+          <div style={{ fontSize: 13, color: warn ? '#ff5a4a' : '#eaf4fb' }}>
+            {(tension / 1000).toFixed(2)} <span style={{ color: '#7fa6c0' }}>/ {(maxT / 1000).toFixed(0)} kN</span>
+          </div>
+        </div>
+        <TensionBar value={tension} max={maxT} />
+        {warn && <div style={{ ...label, color: '#ff5a4a', marginTop: 5, letterSpacing: '.2em' }}>Overload</div>}
+      </div>
+      {kite && (
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <div>
+            <div style={label}>Altitude</div>
+            <div style={{ fontSize: 18, fontWeight: 600 }}>{alt.toFixed(1)} <span style={{ fontSize: 12, color: '#7fa6c0', fontWeight: 400 }}>m</span></div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={label}>Airspeed</div>
+            <div style={{ fontSize: 18, fontWeight: 600 }}>{spd} <span style={{ fontSize: 12, color: '#7fa6c0', fontWeight: 400 }}>km/h</span></div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Hud() {
   const fps = useHud((s) => s.fps)
   const t = useHud((s) => s.simTime)
@@ -124,8 +189,10 @@ export function Hud() {
         </div>
       </div>
 
+      <Towline />
+
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S throttle · A/D steer · G wings · H pose (preview) · C camera · R reset · P pause · ` debug
+        W/S throttle · A/D steer · K kite test · Q/E or wheel winch (out/in) · G wings · H pose · C camera · R reset · P pause · ` debug
       </div>
     </>
   )
