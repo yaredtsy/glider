@@ -49,6 +49,8 @@ export class TowSystem {
   towed: TowedBody | null = null
   /** winch command from the keys: +1 pay out (Q), -1 reel in (E) */
   winchCmd = 0
+  /** low-passed rope reaction on the boat (N) */
+  readonly reactF = new Vector3()
   private prevWinchCmd = 0
 
   constructor(
@@ -78,6 +80,7 @@ export class TowSystem {
     this.kite.despawn()
     this.glider.despawn()
     this.winchCmd = this.prevWinchCmd = 0
+    this.reactF.set(0, 0, 0)
     this.initDocked()
   }
 
@@ -101,6 +104,7 @@ export class TowSystem {
     this.rope.targetLength = L
     this.rope.winchSpeed = 0
     this.rope.winchTension = 0
+    this.reactF.set(0, 0, 0)
     this.rope.lastForceA.set(0, 0, 0)
     this.rope.lastForceB.set(0, 0, 0)
     this.winchCmd = this.prevWinchCmd = 0
@@ -191,6 +195,12 @@ export class TowSystem {
     const ang = Math.atan2(_w1.x * wz - _w1.z * wx, _w1.x * wx + _w1.z * wz)
     g.ropeAzimuth = horiz > 1 ? Math.abs(ang) : 0
     g.boatVelX = b.vel.x
+    g.boatVelY = b.vel.y
+    g.ropeLenRate = this.rope.winchSpeed
+    const inv = d > 1e-3 ? 1 / d : 0
+    g.ropeDirX = _w1.x * inv
+    g.ropeDirY = _w1.y * inv
+    g.ropeDirZ = _w1.z * inv
     g.boatVelZ = b.vel.z
   }
 
@@ -252,7 +262,13 @@ export class TowSystem {
       b.torque.copy(_tb)
       // arcade: the boat feels only a fraction of the rope reaction, and its upward share is capped so the
       // stern (nozzle) is never lifted out of the water by the kite
+      // low-passed so tension pulses do not jerk the boat
       _fr.copy(_fa).multiplyScalar(tc.boatReactionScale)
+      const lp = 1 - Math.exp(-h / Math.max(1e-3, tc.boatReactionTau))
+      this.reactF.x += (_fr.x - this.reactF.x) * lp
+      this.reactF.y += (_fr.y - this.reactF.y) * lp
+      this.reactF.z += (_fr.z - this.reactF.z) * lp
+      _fr.copy(this.reactF)
       if (_fr.y > tc.boatPullUpMax) _fr.y = tc.boatPullUpMax
       b.addForceAtPoint(_fr, _a0)
       b.integrate(h)

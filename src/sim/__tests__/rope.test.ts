@@ -15,7 +15,16 @@ const log = (...a: unknown[]) => {
 
 let savedSea = 1
 let savedKiteLen = 25
+let savedEA = 0
+let savedDampTime = 0
+/** the game's tow line is soft (a bungee-like tow rope); the kite geometry tests use the original stiff line */
+const stiffLine = () => {
+  config.rope.EA = 160000
+  config.rope.dampTime = 0.03
+}
 beforeEach(() => {
+  savedEA = config.rope.EA
+  savedDampTime = config.rope.dampTime
   savedSea = config.waves.seaState
   savedKiteLen = config.rope.kiteLength
   config.waves.seaState = 0
@@ -23,6 +32,8 @@ beforeEach(() => {
 afterEach(() => {
   config.waves.seaState = savedSea
   config.rope.kiteLength = savedKiteLen
+  config.rope.EA = savedEA
+  config.rope.dampTime = savedDampTime
 })
 
 function rng(seed: number) {
@@ -166,6 +177,7 @@ describe('Tow (boat + rope + kite)', () => {
   }
 
   it('lifts the kite off at full throttle on a 30 m line', () => {
+    stiffLine()
     config.rope.kiteLength = 30
     const { boat, tow } = makeTow()
     tow.setMode('kite', 0)
@@ -355,6 +367,7 @@ describe('Tow (boat + rope + kite)', () => {
   })
 
   it('swings wider on a longer rope in a turn', () => {
+    stiffLine()
     const r20 = turnRadii(20)
     const r60 = turnRadii(60)
     log('turn L=20', r20, 'L=60', r60)

@@ -96,9 +96,16 @@ export class Glider implements TowedBody {
   ropeAzimuth = 0
   /** 0 (slack) .. 1 (taut) */
   ropeTaut = 0
+  /** winch pay-out speed (m/s, + = paying out), set by the tow system */
+  ropeLenRate = 0
   /** boat horizontal velocity (set by the tow system) */
   boatVelX = 0
+  boatVelY = 0
   boatVelZ = 0
+  /** unit vector winch -> mount */
+  ropeDirX = 0
+  ropeDirY = 0
+  ropeDirZ = 0
   /** 0..1 how far past the kite window edge (0 = inside, 1 = at the edge limit); telemetry */
   windowEdge = 0
   crashed = false
@@ -279,6 +286,29 @@ export class Glider implements TowedBody {
           F.z -= k * this.boatVelZ
         }
       }
+    }
+    // tow damper: while the line is tight, the glider's velocity relative to the boat along the rope is damped,
+    // which kills the surge (moves forward, goes slack, gets snatched) cycle
+    if (this.ropeTaut > 0 && (tw.towDamp > 0 || tw.towSwingDamp > 0)) {
+      // (minus the rate the winch is paying line out: that motion is wanted)
+      const rv = -this.ropeLenRate + (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ
+      const k = this.ropeTaut * tw.towDamp * b.mass * rv
+      F.x -= k * this.ropeDirX
+      F.y -= k * this.ropeDirY
+      F.z -= k * this.ropeDirZ
+      // and the vertical swing across the line (the elevation pendulum / phugoid): damp the relative velocity
+      // component along "up" projected perpendicular to the rope
+      const ry = this.ropeDirY
+      const un = Math.sqrt(Math.max(1e-6, 1 - ry * ry))
+      const ux = (-ry * this.ropeDirX) / un
+      const uy = (1 - ry * ry) / un
+      const uz = (-ry * this.ropeDirZ) / un
+      const pv = (b.vel.x - this.boatVelX) * ux + (b.vel.y - this.boatVelY) * uy + (b.vel.z - this.boatVelZ) * uz
+      // fades out near the water, so it never holds a diving glider off the surface
+      const kp = this.ropeTaut * tw.towSwingDamp * smooth01((this.altitude - 2) / 4) * b.mass * pv
+      F.x -= kp * ux
+      F.y -= kp * uy
+      F.z -= kp * uz
     }
     const liftScale = 1 - edge * (1 - tw.windowLiftMin)
     // the kite also sinks back a little at the edge (arcade: keeps it from hovering over the boat)

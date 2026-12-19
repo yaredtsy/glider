@@ -321,6 +321,99 @@ describe('Planted boat', () => {
   })
 })
 
+/** std of the 2 s moving average of `v`, differentiated: the slow surge acceleration (wave chop averaged out) */
+function surgeAccelStd(v: number[]): number {
+  const N = 120
+  const D: number[] = []
+  let prev = 0
+  for (let i = N; i < v.length; i++) {
+    let q = 0
+    for (let k = 0; k < N; k++) q += v[i - k]
+    q /= N
+    if (i > N) D.push((q - prev) / DT)
+    prev = q
+  }
+  const m = D.reduce((x, y) => x + y, 0) / D.length
+  return Math.sqrt(D.reduce((x, y) => x + (y - m) ** 2, 0) / D.length)
+}
+
+describe('Smooth tow (default sea state 0.2, real input path)', () => {
+  beforeEach(() => {
+    config.waves.seaState = 0.2
+  })
+
+  /** the boat alone at full lever: its own surge on the waves, the baseline for the tow's contribution */
+  function freeSurgeStd(): number {
+    const b = new TowBoat()
+    b.controls.throttle = 1
+    for (let i = 0; i < 20 * 60; i++) b.step(DT, i * DT)
+    const v: number[] = []
+    for (let i = 0; i < 30 * 60; i++) {
+      b.step(DT, (20 * 60 + i) * DT)
+      v.push(b.forwardSpeed)
+    }
+    return surgeAccelStd(v)
+  }
+
+  it('steady straight tow at L = 20 / 50 / 100, hands-off and with W: no slack, even tension, quiet boat, damped surge', () => {
+    const free = freeSurgeStd()
+    const wp = new Vector3()
+    const rd = new Vector3()
+    const pv = new Vector3()
+    for (const L of [20, 50, 100]) {
+      for (const pitch of [0, 1]) {
+        const s = make()
+        s.game.input.leverDir = 1
+        s.run(30, undefined, () => s.boat.speed > config.game.launchSpeed + 0.5)
+        s.game.input.action = true
+        s.step()
+        s.run(1.6, undefined, () => s.game.state === 'TOWED')
+        s.game.input.leverDir = 0
+        s.game.lever = 1
+        s.run(5)
+        s.game.input.winch = 1
+        s.run((L - 3) / config.rope.gliderPayRate + 3, undefined, () => s.tow.rope.L >= L - 0.05)
+        s.game.input.winch = 0
+        s.game.input.pitch = pitch
+        s.run(5) // settle: the "first 5 s" are exempt
+        const T: number[] = []
+        const fs: number[] = []
+        const R: number[] = []
+        let slack = 0
+        let inSlack = false
+        s.run(30, () => {
+          const t = s.tow.rope.tensionB
+          T.push(t)
+          if (t < 60) {
+            if (!inSlack) slack++
+            inSlack = true
+          } else inSlack = false
+          fs.push(s.boat.forwardSpeed)
+          s.boat.winchWorld(wp)
+          rd.subVectors(s.g.attach, wp).normalize()
+          R.push(_v.copy(s.g.body.vel).sub(s.boat.body.pointVelocity(wp, pv)).dot(rd))
+        })
+        const mean = T.reduce((a, b) => a + b, 0) / T.length
+        const std = Math.sqrt(T.reduce((a, b) => a + (b - mean) ** 2, 0) / T.length)
+        const peak = Math.max(...T)
+        const sorted = [...R].sort((a, b) => a - b)
+        const amp = (sorted[Math.floor(R.length * 0.97)] - sorted[Math.floor(R.length * 0.03)]) / 2
+        const sd = surgeAccelStd(fs)
+        const excess = Math.sqrt(Math.max(0, sd * sd - free * free))
+        log(`tow L=${L} W=${pitch}: slack ${slack} T mean ${mean.toFixed(0)} std/mean ${(std / mean).toFixed(2)} peak/mean ${(peak / mean).toFixed(2)} boat accel std ${sd.toFixed(2)} (boat alone ${free.toFixed(2)}, excess ${excess.toFixed(2)}) rel amp ${amp.toFixed(2)}`)
+        expect(s.game.state).toBe('TOWED')
+        expect(slack).toBe(0)
+        expect(std / mean).toBeLessThan(0.25)
+        expect(peak).toBeLessThan(2.5 * mean)
+        // the boat's own surge on the waves is the baseline; the tow must add less than 0.3 m/s^2 on top
+        expect(excess).toBeLessThan(0.3)
+        expect(amp).toBeLessThan(1)
+        expect(s.nan()).toBe(false)
+      }
+    }
+  })
+})
+
 describe('Kite window', () => {
   it('holding W for 30 s at L = 20 / 50 / 100: rope elevation <= 58 deg and the glider stays behind the boat', () => {
     for (const L of [20, 50, 100]) {
@@ -428,8 +521,8 @@ describe('Stall and crash', () => {
   it('a forced dive into the water at 15 m/s crashes, then respawns on the boat after the delay', () => {
     const s = towedAt(40, 4)
     const b = s.g.body
-    // nose-down 50 deg at 15 m/s, 12 m above the water, in front of the boat's wake line
-    b.pos.y = 12
+    // nose-down 50 deg at 15 m/s, 5 m above the water (the damped tow lets it pull out from 12 m), in front of the boat's wake line
+    b.pos.y = 5
     b.quat.setFromAxisAngle(_v.set(1, 0, 0), -rad(50))
     b.vel.set(0, 0, -1).applyQuaternion(b.quat).multiplyScalar(15)
     b.angVel.set(0, 0, 0)

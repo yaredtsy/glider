@@ -70,9 +70,13 @@ const DEG = Math.PI / 180
 // ---------------------------------------------------------------------------------------------------------
 // shared per-frame motion samples (computed once per frame from the simulation clock)
 // ---------------------------------------------------------------------------------------------------------
-const motion = { chop: 0, lastT: -1, pvy: 0 }
+const motion = { chop: 0, lastT: -1, pvy: 0, tension: 0 }
 /** the boat hitting chop: smoothed vertical acceleration of the hull, 0..1 (1 = 10 m/s^2) */
-function sampleMotion() {
+function sampleMotion(dt: number) {
+  // rope tension, low-passed (~0.5 s) so snatches do not shake the camera
+  const tow = world.tow
+  const raw = tow.mode === 'docked' ? 0 : clamp(Math.max(tow.rope.tensionA, tow.rope.tensionB) / config.rope.maxTension, 0, 1)
+  motion.tension += (raw - motion.tension) * damp(2, Math.min(dt, 0.1))
   const t = world.time
   if (t === motion.lastT) return
   const ds = t - motion.lastT
@@ -333,9 +337,7 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
 const _focus = mkFocus()
 
 function ropeTension01(): number {
-  const tow = world.tow
-  if (tow.mode === 'docked') return 0
-  return clamp(Math.max(tow.rope.tensionA, tow.rope.tensionB) / config.rope.maxTension, 0, 1)
+  return motion.tension
 }
 
 /** boat roll (+ = right side down) from its interpolated orientation in `_q` */
@@ -554,7 +556,7 @@ export function CameraRig({ mode }: { mode: CameraMode }) {
 
   useFrame(({ camera }, rawDt) => {
     input.takeMouse(_mouse) // always drain so deltas never pile up
-    sampleMotion()
+    sampleMotion(rawDt)
     const cam = camera as PerspectiveCamera
     const bl = st.blend
     const serial = world.game.serial

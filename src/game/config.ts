@@ -79,6 +79,12 @@ export const config = {
   tow: {
     /** arcade: fraction of the rope reaction (force and torque) the BOAT feels; the glider feels all of it */
     boatReactionScale: 0.35,
+    /** time constant (s) of the low-pass on the rope reaction applied to the boat */
+    boatReactionTau: 0.4,
+    /** tow damper: damping rate (1/s) of the glider's velocity relative to the boat along a taut rope */
+    towDamp: 12,
+    /** damping rate (1/s) of the glider's vertical swing across the taut rope (kills the elevation pendulum) */
+    towSwingDamp: 5,
     /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
     boatPullUpMax: 120,
     /** kite window: the rope elevation (deg above the boat's horizontal plane) where lift starts to fade, and the
@@ -321,8 +327,8 @@ export const config = {
     iterations: 2,
     /** linear density (kg/m) */
     density: 0.06,
-    /** axial stiffness EA (N): 4 kN -> 2.5 % stretch */
-    EA: 160000,
+    /** axial stiffness EA (N): a soft tow line, about 10 % stretch at 400 N */
+    EA: 4000,
     /** rope diameter (m) for air drag */
     diameter: 0.009,
     airCd: 1.2,
@@ -330,7 +336,7 @@ export const config = {
     /** extra linear air/structural damping (1/s) */
     airDamp: 0.15,
     /** axial damping time tau = c / k (s): Kelvin-Voigt damping of every segment (kills axial ringing) */
-    dampTime: 0.03,
+    dampTime: 0.5,
     /** net buoyancy at full immersion, in multiples of the rope weight (floats when > 1) */
     buoyancy: 1.6,
     /** immersion depth for full wetness (m) */
@@ -548,7 +554,7 @@ export const config = {
     shakePosM: 0.02,
     shakeFreq: 9,
     shakeSpeed: 0.45,
-    shakeTension: 0.5,
+    shakeTension: 0.25,
     shakeChop: 0.6,
   },
   debug: {
