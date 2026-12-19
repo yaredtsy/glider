@@ -199,6 +199,7 @@ export class TowSystem {
     g.boatVelX = b.vel.x
     g.boatVelY = b.vel.y
     g.ropeLenRate = this.rope.winchSpeed
+    g.ropeDist = d
     const inv = d > 1e-3 ? 1 / d : 0
     g.ropeDirX = _w1.x * inv
     g.ropeDirY = _w1.y * inv

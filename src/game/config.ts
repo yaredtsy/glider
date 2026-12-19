@@ -50,11 +50,27 @@ export const config = {
     dragLateral: 520,
     dragLateralLinear: 400,
     dragVertical: 300,
+    /** linear heave damping of the planing hull (N s/m): it bobs on the waves instead of skipping off them */
+    heaveDamp: 4500,
+    /** time constant of the smoothed hull immersion used by drag / planing lift (s) */
+    immersionTau: 0.45,
+    /** while planing, the hull sees the surface averaged over +/- this distance along its heading (m) */
+    planeFilterLen: 15,
+    /** minimum nozzle feed while fully on plane (0..1) */
+    planeNozzleWet: 1.0,
+    /** heave damping ratio of the hull's own buoyancy points (the buoys keep config.buoyancy.dampingRatio) */
+    hullDampingRatio: 0.5,
+    /** spring depth clamp of the hull's buoyancy points (m): a planing hull's lift saturates instead of launching it */
+    hullMaxDepth: 1.0,
+    /** nozzle wetness release time constant (s): thrust fades instead of flickering when the stern skims a wave top */
+    nozzleTau: 0.6,
     /** local z of the lateral (keel) center of pressure; + is aft (weathervane) */
     keelOffset: 0.35,
     /** planing: starts at planeStart, fully on plane at planeFull (m/s) */
     planeStart: 8,
     planeFull: 14,
+    /** wetted fraction of the hull while fully on plane (what the drag / lift act on instead of momentary wave contact) */
+    planeWetFraction: 0.84,
     /** forward drag multiplier when fully on plane */
     planeDragFactor: 0.18,
     /** bow-up pitch torque when on plane (N m) */
@@ -411,16 +427,18 @@ export const config = {
     /** boat speed (m/s) needed to launch */
     launchSpeed: 11,
     /** jump impulse: up and backward (m/s) */
-    jumpUp: 4.5,
+    jumpUp: 5.5,
     jumpBack: 1,
     /** extra rope length at launch (m) */
     launchSlack: 1,
     /** the winch pays out to this length during the launch (m), so the jump does not snatch the rope */
-    launchRope: 15,
+    launchRope: 3.5,
     /** blend of the rig from the plate to the body at launch (s) */
     launchBlend: 0.2,
     /** dock conditions */
     dockMaxLength: 4,
+    /** the dock prompt stays off for this long after the launch ends (s), so the short default line does not offer it at once */
+    dockDelay: 2.5,
     dockDistance: 2.5,
     dockRelSpeed: 5,
     dockTime: 1.0,

@@ -61,6 +61,12 @@ export class TowBoat {
   planing = 0
   /** 0..1 nozzle immersion */
   nozzleWet = 0
+  /** low-passed hull immersion (0..1): what the hydrodynamic drag / planing lift act on, so momentary wave contact of the
+   *  point samples cannot make the hull skip or the speed surge */
+  immersion = 0
+  private immersionInit = false
+  /** the same immersion, slowly averaged: a deeply heeled turn wets more hull than the straight-run reference */
+  private immersionSlow = 0
 
   readonly points: Vector3[]
   private buoyancy: BuoyancyParams = { k: 0, dampingVertical: 0, dampingHorizontal: 0, maxDepth: 0 }
@@ -99,6 +105,9 @@ export class TowBoat {
     this.steer = 0
     this.speed = this.forwardSpeed = this.yawRate = 0
     this.submerged = this.planing = this.nozzleWet = 0
+    this.immersion = 0
+    this.immersionInit = false
+    this.immersionSlow = 0
   }
 
   /** Advance one fixed step including integration. `t` is world time. */
@@ -126,18 +135,40 @@ export class TowBoat {
 
     // --- gravity + buoyancy
     b.addForce(_g.set(0, -b.mass * g, 0))
-    buoyancyParamsFor(b.mass, this.pts.length, config.buoyancy, g, this.buoyancy)
+    buoyancyParamsFor(b.mass, this.pts.length, { ...config.buoyancy, dampingRatio: c.hullDampingRatio, maxDepth: c.hullMaxDepth }, g, this.buoyancy)
     this.buoyancy.dampingHorizontal = 0 // horizontal water forces come from the hull drag model below
-    applyBuoyancy(b, this.pts, this.buoyancy, t)
+    // a planing hull rides the swell, not the chop: its footprint averages the surface along its heading
+    _dir.set(0, 0, -1).applyQuaternion(b.quat)
+    const hx = _dir.x
+    const hz = _dir.z
+    const hl = Math.hypot(hx, hz) || 1
+    const reach = c.planeFilterLen * smooth01((this.forwardSpeed - c.planeStart) / (c.planeFull - c.planeStart))
+    const surface = (x: number, z: number, tt: number) => {
+      if (reach < 0.05) return heightAt(x, z, tt)
+      let h = 0
+      for (let k = -4; k <= 4; k++) h += heightAt(x + (hx / hl) * reach * (k / 4), z + (hz / hl) * reach * (k / 4), tt)
+      return h / 9
+    }
+    applyBuoyancy(b, this.pts, this.buoyancy, t, surface)
 
     // wetness (smooth 0..1)
     let wet = 0
     for (let i = 0; i < this.pts.length; i++) {
       b.localToWorld(this.pts[i], _p)
-      wet += clamp((heightAt(_p.x, _p.z, t) - _p.y) / WET_RAMP, 0, 1)
+      const d = surface(_p.x, _p.z, t) - _p.y
+      wet += clamp(d / WET_RAMP, 0, 1)
     }
     const s = wet / this.pts.length
     this.submerged = s
+    if (!this.immersionInit) {
+      this.immersion = s
+      this.immersionSlow = s
+      this.immersionInit = true
+    }
+    this.immersion += (s - this.immersion) * (1 - Math.exp(-dt / c.immersionTau))
+    this.immersionSlow += (s - this.immersionSlow) * (1 - Math.exp(-dt / 1.5))
+    // hydrodynamic forces act on the smoothed immersion; `s` stays instantaneous for the air-time stabilizer
+    const sw = this.immersion
 
     // --- velocities relative to the water, in the body frame
     waterVelocityAt(b.pos.x, b.pos.z, t, _wv)
@@ -151,35 +182,50 @@ export class TowBoat {
 
     // planing factor
     const plane = smooth01((fwd - c.planeStart) / (c.planeFull - c.planeStart))
-    this.planing = plane * (s > 0.3 ? 1 : s / 0.3)
+    // planing state: on plane and recently in the water (the smoothed immersion fades it out over a long flight)
+    const pl = plane * smooth01(sw / 0.4)
+    this.planing = pl
+
+    // a planing hull keeps a roughly constant wetted area: its drag / lift / rudder follow speed and trim, not the
+    // momentary wave contact of the point samples (which made the hull skip and the speed surge)
+    const wd = sw + (Math.max(c.planeWetFraction, this.immersionSlow) - sw) * pl
 
     // --- hydrodynamic drag (body frame, water only)
-    if (s > 0) {
+    if (wd > 0) {
       const qf = c.dragForward * (1 - (1 - c.planeDragFactor) * plane)
       const fz = -(c.dragForwardLinear + qf * Math.abs(_vLoc.z)) * _vLoc.z
       const fy = -c.dragVertical * Math.abs(_vLoc.y) * _vLoc.y
-      _f.set(0, fy, fz).multiplyScalar(s)
+      _f.set(0, fy, fz).multiplyScalar(wd)
       b.addForce(b.dirToWorld(_f, _fw))
+      // heave damping: a dashpot at every hull point against the water's vertical motion (world axis, so the planing trim
+      // angle cannot feed it; per point, so it also damps pitch/roll and cannot pitch-pole the hull)
+      const cp = (c.heaveDamp * sw) / this.pts.length
+      for (let i = 0; i < this.pts.length; i++) {
+        b.localToWorld(this.pts[i], _p)
+        b.pointVelocity(_p, _t)
+        b.addForceAtPoint(_f.set(0, -cp * (_t.y - _wv.y), 0), _p)
+      }
       // keel: lateral force at an aft center of pressure (weathervane stability)
-      const fx = -(c.dragLateralLinear + c.dragLateral * Math.abs(_vLoc.x)) * _vLoc.x * s
+      const fx = -(c.dragLateralLinear + c.dragLateral * Math.abs(_vLoc.x)) * _vLoc.x * sw
       _f.set(fx, 0, 0)
       b.dirToWorld(_f, _fw)
       _p.set(0, 0, c.keelOffset)
       b.localToWorld(_p, _p)
       b.addForceAtPoint(_fw, _p)
-
+    }
+    if (sw > 0) {
       // planing dynamic lift + bow-up pitch
       if (plane > 0) {
-        b.addForce(_f.set(0, c.planeLiftFrac * b.mass * g * plane * s, 0))
-        b.addTorque(b.dirToWorld(_t.set(c.planePitchTorque * plane * s, 0, 0), _fw))
+        b.addForce(_f.set(0, c.planeLiftFrac * b.mass * g * plane * sw, 0))
+        b.addTorque(b.dirToWorld(_t.set(c.planePitchTorque * plane * sw, 0, 0), _fw))
       }
 
       // rudder/keel yaw (turns slowly with no throttle) and scripted lean into the turn
-      const tauY = -c.rudder * this.steer * fwd * s
+      const tauY = -c.rudder * this.steer * fwd * sw
       const speedAbs = Math.hypot(_vLoc.x, _vLoc.z)
-      const tauZ = c.lean * _wLoc.y * speedAbs * s
+      const tauZ = c.lean * _wLoc.y * speedAbs * sw
       // angular water damping
-      _t.set(-c.pitchDamp * _wLoc.x * s, tauY - c.yawDamp * _wLoc.y * s, tauZ - c.rollDamp * _wLoc.z * s)
+      _t.set(-c.pitchDamp * _wLoc.x * sw, tauY - c.yawDamp * _wLoc.y * s, tauZ - c.rollDamp * _wLoc.z * sw)
       b.addTorque(b.dirToWorld(_t, _fw))
     }
     if (s < 1) {
@@ -201,9 +247,14 @@ export class TowBoat {
 
     // --- thrust at the nozzle (only while the nozzle is below the surface)
     b.localToWorld(this.nozzlePoint, _p)
-    const nd = heightAt(_p.x, _p.z, t) - _p.y
-    const nw = clamp(nd / WET_RAMP, 0, 1)
-    this.nozzleWet = nw
+    const nd = surface(_p.x, _p.z, t) - _p.y
+    const nwNow = clamp(nd / WET_RAMP, 0, 1)
+    // the jet's intake keeps feeding for a moment after the nozzle skims a wave top (no thrust flicker)
+    this.nozzleWet = nwNow >= this.nozzleWet ? nwNow : this.nozzleWet + (nwNow - this.nozzleWet) * (1 - Math.exp(-dt / c.nozzleTau))
+    // a planing hull keeps its stern jet fed through a short flight, matching the drag it keeps (steady speed)
+    // (not when heeled over: a stern that lifts out in a hard turn really does lose its thrust, which eases the hull back up)
+    _dir.set(0, 1, 0).applyQuaternion(b.quat)
+    const nw = Math.max(this.nozzleWet, this.planing * c.planeNozzleWet * clamp((_dir.y - 0.85) / 0.1, 0, 1))
     if (nw > 0 && this.throttle !== 0) {
       const ang = this.steer * ((c.nozzleMaxAngleDeg * Math.PI) / 180)
       _dir.set(0, 0, -1).applyAxisAngle(AXIS_Y, ang)

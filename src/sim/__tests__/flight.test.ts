@@ -416,6 +416,29 @@ describe('Smooth tow (default sea state 0.2, real input path)', () => {
   })
 })
 
+describe('Wave-independent boat speed while towing (sea state 0.2)', () => {
+  beforeEach(() => {
+    config.waves.seaState = 0.2
+  })
+
+  it('steady straight tow at L = 60, hands-off: boat ground speed peak-to-peak <= 0.6 m/s, rope tension steady', () => {
+    const s = towedAt(60, 8)
+    const T: number[] = []
+    const V: number[] = []
+    s.run(30, () => {
+      T.push(s.tow.rope.tensionB)
+      V.push(Math.hypot(s.boat.body.vel.x, s.boat.body.vel.z))
+    })
+    const mean = T.reduce((a, b) => a + b, 0) / T.length
+    const std = Math.sqrt(T.reduce((a, b) => a + (b - mean) ** 2, 0) / T.length)
+    const p2p = Math.max(...V) - Math.min(...V)
+    console.log(`[tow L=60 sea 0.2] tension mean ${mean.toFixed(0)} std ${std.toFixed(0)} std/mean ${(std / mean).toFixed(3)} peak/mean ${(Math.max(...T) / mean).toFixed(2)} boat speed p2p ${p2p.toFixed(2)}`)
+    expect(s.game.state).toBe('TOWED')
+    expect(p2p).toBeLessThanOrEqual(0.6)
+    expect(std / mean).toBeLessThan(0.25)
+  })
+})
+
 describe('Kite window', () => {
   it('holding W for 30 s at L = 20 / 50 / 100: rope elevation <= 58 deg and the glider stays behind the boat', () => {
     for (const L of [20, 50, 100]) {
@@ -685,18 +708,53 @@ describe('Player path (sea state 1)', () => {
   const tr = (s: Sim, tag: string) =>
     s.game.state !== 'RIDING' && log(`  ${tag} t=${s.time().toFixed(1)} ${s.game.state} L=${s.tow.rope.L.toFixed(1)} alt=${s.g.altitude.toFixed(1)} as=${s.g.airspeed.toFixed(1)} boat=${s.boat.speed.toFixed(1)} a=${(s.g.alpha / rad(1)).toFixed(1)} ang=${ropeAngle(s).toFixed(0)} T=${s.tow.rope.tensionB.toFixed(0)} wet=${s.g.wet.toFixed(2)}`)
 
-  it('launch then hands-off for 60 s: never crashes, altitude steady above 3 m', () => {
+  it('launch (default 3.5 m line) then hands-off for 60 s at sea state 1: never crashes, only skims the 3 m crests', () => {
     const s = launch()
+    let wetFrames = 0
+    let frames = 0
     let minAlt = 1e9
+    let maxL = 0
     let k = 0
     s.run(60, () => {
       if (++k % 300 === 0) tr(s, 'hands')
-      if (s.time() > 12) minAlt = Math.min(minAlt, s.g.altitude)
+      if (s.time() > 12) {
+        frames++
+        if (s.g.wet > 0) wetFrames++
+        minAlt = Math.min(minAlt, s.g.altitude)
+        maxL = Math.max(maxL, s.tow.rope.L)
+      }
     })
-    log('hands-off launch: min alt after 12 s', minAlt, 'final', s.g.altitude, 'L', s.tow.rope.L, 'state', s.game.state)
+    log('hands-off launch: min alt after 12 s', minAlt, 'wet', wetFrames / frames, 'L', maxL, 'state', s.game.state)
     expect(s.game.state).toBe('TOWED')
     expect(s.g.crashed).toBe(false)
-    expect(minAlt).toBeGreaterThan(3)
+    expect(maxL).toBeLessThan(4.2)
+    expect(wetFrames / frames).toBeLessThan(0.05)
+    expect(minAlt).toBeGreaterThan(-0.7)
+  })
+
+  it('launch on the default 3.5 m line, hands-off for 30 s: never crashes, L stays about 3.5 m, glider stays above the wake, no dock prompt right after launch', () => {
+    config.waves.seaState = 0.2
+    const s = launch()
+    let minAlt = 1e9
+    let minL = 1e9
+    let maxL = 0
+    let promptAt = -1
+    s.run(30, () => {
+      if (s.game.state !== 'TOWED') return
+      if (s.game.stateTime > 1) {
+        minAlt = Math.min(minAlt, s.g.altitude)
+        minL = Math.min(minL, s.tow.rope.L)
+        maxL = Math.max(maxL, s.tow.rope.L)
+      }
+      if (promptAt < 0 && s.game.dockAvailable) promptAt = s.game.stateTime
+    })
+    log('default line hands-off: min alt', minAlt, 'L', minL, maxL, 'dock prompt at', promptAt, 'state', s.game.state)
+    expect(s.game.state).toBe('TOWED')
+    expect(s.g.crashed).toBe(false)
+    expect(minAlt).toBeGreaterThan(1.5)
+    expect(minL).toBeGreaterThan(3.0)
+    expect(maxL).toBeLessThan(4.2)
+    expect(promptAt < 0 || promptAt >= config.game.dockDelay).toBe(true)
   })
 
   it('hold Q + W after launch to L >= 80, then W for 20 s, then hands-off for 30 s', () => {

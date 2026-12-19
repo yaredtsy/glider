@@ -20,10 +20,17 @@ const _f = new Vector3()
 const _wv = { x: 0, y: 0, z: 0 }
 
 /** Point-sample buoyancy. Forces are applied at each submerged point so roll/pitch emerge. */
-export function applyBuoyancy(body: RigidBody, localPoints: readonly Vector3[], params: BuoyancyParams, t: number): void {
+export function applyBuoyancy(
+  body: RigidBody,
+  localPoints: readonly Vector3[],
+  params: BuoyancyParams,
+  t: number,
+  /** surface height at (x, z); defaults to the exact wave height */
+  surface: (x: number, z: number, t: number) => number = heightAt,
+): void {
   for (let i = 0; i < localPoints.length; i++) {
     body.localToWorld(localPoints[i], _p)
-    const depth = heightAt(_p.x, _p.z, t) - _p.y
+    const depth = surface(_p.x, _p.z, t) - _p.y
     if (depth <= 0) continue
     waterVelocityAt(_p.x, _p.z, t, _wv)
     body.pointVelocity(_p, _v)

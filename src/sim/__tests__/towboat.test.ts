@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { config } from '../../game/config'
 import { TowBoat } from '../towboat'
+import { heightAt } from '../waves'
 
 const DT = 1 / 60
 const UP = new Vector3(0, 1, 0)
@@ -143,6 +144,57 @@ describe('TowBoat', () => {
     })
     console.log(`[towboat] straight sea1: minUp=${minUp.toFixed(3)} speed=${boat.speed.toFixed(1)}`)
     expect(minUp).toBeGreaterThan(0.8)
+  })
+
+  /** full throttle, boat alone: settle 30 s, then sample 20 s of ground speed and of the hull height vs the surface */
+  function steadiness(sea: number) {
+    config.waves.seaState = sea
+    const boat = new TowBoat()
+    boat.controls.throttle = 1
+    const t0 = run(boat, 30)
+    let mn = 1e9
+    let mx = -1e9
+    let sum = 0
+    let n = 0
+    let devSum = 0
+    let yMin = 1e9
+    let yMax = -1e9
+    run(
+      boat,
+      20,
+      (t) => {
+        const v = Math.hypot(boat.body.vel.x, boat.body.vel.z)
+        mn = Math.min(mn, v)
+        mx = Math.max(mx, v)
+        sum += v
+        devSum += Math.abs(boat.body.pos.y - heightAt(boat.body.pos.x, boat.body.pos.z, t))
+        yMin = Math.min(yMin, boat.body.pos.y)
+        yMax = Math.max(yMax, boat.body.pos.y)
+        n++
+      },
+      t0,
+    )
+    return { p2p: mx - mn, mean: sum / n, meanDev: devSum / n, yRange: yMax - yMin }
+  }
+
+  it('boat speed does not depend on the waves: full-throttle peak-to-peak <= 0.6 m/s at sea 0.2, <= 2.5 m/s at sea 1, mean within 3 % of calm', () => {
+    const calm = steadiness(0)
+    const small = steadiness(0.2)
+    const rough = steadiness(1)
+    console.log(`[towboat] steadiness calm mean ${calm.mean.toFixed(2)} | sea 0.2 p2p ${small.p2p.toFixed(2)} mean ${small.mean.toFixed(2)} | sea 1 p2p ${rough.p2p.toFixed(2)} mean ${rough.mean.toFixed(2)} dev ${rough.meanDev.toFixed(2)} yRange ${rough.yRange.toFixed(2)}`)
+    expect(calm.p2p).toBeLessThan(0.05)
+    expect(small.p2p).toBeLessThanOrEqual(0.6)
+    // sea 1 = 3 m crests at 24 m/s: the hull really leaves the water there
+    expect(rough.p2p).toBeLessThanOrEqual(2.5)
+    expect(Math.abs(small.mean - calm.mean)).toBeLessThan(0.03 * calm.mean)
+    expect(Math.abs(rough.mean - calm.mean)).toBeLessThan(0.03 * calm.mean)
+  })
+
+  it('still rides the waves at sea 1: follows the surface height and is not frozen flat', () => {
+    const rough = steadiness(1)
+    console.log(`[towboat] rides waves: mean |y - surface| ${rough.meanDev.toFixed(2)} y range ${rough.yRange.toFixed(2)}`)
+    expect(rough.meanDev).toBeLessThan(0.7)
+    expect(rough.yRange).toBeGreaterThan(0.8)
   })
 
   it('coasts to a stop with zero throttle', () => {

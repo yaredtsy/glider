@@ -98,6 +98,8 @@ export class Glider implements TowedBody {
   ropeTaut = 0
   /** winch pay-out speed (m/s, + = paying out), set by the tow system */
   ropeLenRate = 0
+  /** winch -> mount distance (m) */
+  ropeDist = 10
   /** boat horizontal velocity (set by the tow system) */
   boatVelX = 0
   boatVelY = 0
@@ -304,8 +306,11 @@ export class Glider implements TowedBody {
       const uy = (1 - ry * ry) / un
       const uz = (-ry * this.ropeDirZ) / un
       const pv = (b.vel.x - this.boatVelX) * ux + (b.vel.y - this.boatVelY) * uy + (b.vel.z - this.boatVelZ) * uz
-      // fades out near the water, so it never holds a diving glider off the surface
-      const kp = this.ropeTaut * tw.towSwingDamp * smooth01((this.altitude - 2) / 4) * b.mass * pv
+      // fades out near the water, so it never holds a diving glider off the surface (the fade zone shrinks on a very
+      // short line, whose whole swing happens within a metre or two of the surface)
+      const fadeLo = Math.min(2, 0.1 * this.ropeDist)
+      const fadeW = Math.min(4, 0.3 * this.ropeDist)
+      const kp = this.ropeTaut * tw.towSwingDamp * smooth01((this.altitude - fadeLo) / fadeW) * b.mass * pv
       F.x -= kp * ux
       F.y -= kp * uy
       F.z -= kp * uz

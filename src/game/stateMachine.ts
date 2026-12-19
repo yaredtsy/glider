@@ -149,7 +149,7 @@ export class GameFlow {
         }
         // dock conditions: short rope, close to the plate, slow relative to it
         const g = c.game
-        if (tow.rope.L <= g.dockMaxLength) {
+        if (tow.rope.L <= g.dockMaxLength && this.stateTime >= g.dockDelay) {
           glider.standingHips(boat, _a)
           boat.body.pointVelocity(_a, _b)
           _c.copy(glider.body.vel).sub(_b)
