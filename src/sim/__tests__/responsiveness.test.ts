@@ -139,8 +139,8 @@ function rollStep(dir: 1 | -1) {
   log(`ROLL ${dir > 0 ? 'D' : 'A'}: t10deg=${t10.toFixed(2)} t63of1.5s=${t63.toFixed(2)} bank@1.5=${fin.toFixed(0)}`)
   return { t10, t63 }
 }
-function winchRate(dir: 1 | -1) {
-  const s = dir > 0 ? towedAt(10) : towedAt(60)
+function winchRate(dir: 1 | -1, from = dir > 0 ? 10 : 60, to = dir > 0 ? 60 : 10) {
+  const s = towedAt(from)
   const L0 = s.tow.rope.L
   s.game.input.winch = dir
   let t63 = NaN
@@ -153,7 +153,7 @@ function winchRate(dir: 1 | -1) {
     if (Math.round(tt * 60) % 30 === 0) log(`   w t=${tt.toFixed(1)} ws=${s.tow.rope.winchSpeed.toFixed(1)} L=${s.tow.rope.L.toFixed(1)} T=${s.tow.rope.winchTension.toFixed(0)} ps=${s.tow.rope.payScale.toFixed(2)} alt=${s.g.altitude.toFixed(1)}`)
     if (Number.isNaN(t63) && Math.abs(s.tow.rope.winchSpeed) >= 5) t63 = tt
     if (s.game.state !== 'TOWED') ok = false
-  }, () => (dir > 0 ? s.tow.rope.L >= 60 : s.tow.rope.L <= 10.2) || s.game.state !== 'TOWED')
+  }, () => (dir > 0 ? s.tow.rope.L >= to : s.tow.rope.L <= to + 0.2) || s.game.state !== 'TOWED')
   const rate = Math.abs(s.tow.rope.L - L0) / tt
   log(`WINCH ${dir > 0 ? 'Q' : 'E'}: L ${L0.toFixed(0)}->${s.tow.rope.L.toFixed(0)} in ${tt.toFixed(1)}s avg=${rate.toFixed(1)} m/s t5ms=${t63.toFixed(2)} minAlt=${minAlt.toFixed(1)} state=${s.game.state}`)
   return { rate, t63, minAlt, ok }
@@ -194,7 +194,7 @@ describe('Control responsiveness', () => {
     expect(rollStep(-1).t10).toBeLessThanOrEqual(0.3)
   })
 
-  it('Q pays out and E reels in at >= 6 m/s on average, at full speed within 0.3 s, without sinking the glider', () => {
+  it('Q pays out and E reels in at >= 6 m/s on average (the real-flight 12 m/s test is below), at full speed within 0.3 s, without sinking the glider', () => {
     const q = winchRate(1)
     expect(q.rate).toBeGreaterThanOrEqual(6)
     expect(q.t63).toBeLessThanOrEqual(0.3)
@@ -205,11 +205,71 @@ describe('Control responsiveness', () => {
     expect(e.minAlt).toBeGreaterThan(3)
   })
 
+  it('Q pays out and E reels in at >= 12 m/s average in real towed flight, with no crash and a soft snatch when Q is released', () => {
+    const q = winchRate(1, 10, 80)
+    const e = winchRate(-1, 80, 10)
+    log('Q/E', q.rate, e.rate)
+    expect(q.rate).toBeGreaterThanOrEqual(12)
+    expect(e.rate).toBeGreaterThanOrEqual(12)
+    expect(q.ok && e.ok).toBe(true)
+    expect(q.minAlt).toBeGreaterThan(3)
+    expect(e.minAlt).toBeGreaterThan(3)
+    // hold Q for 5 s from L = 10, release: peak tension < 3x the steady tension, no crash
+    const s = towedAt(10, 8)
+    s.game.input.winch = 1
+    s.run(5, undefined, () => s.game.state !== 'TOWED')
+    expect(s.game.state).toBe('TOWED')
+    s.game.input.winch = 0
+    let peak = 0
+    s.run(6, () => {
+      peak = Math.max(peak, s.tow.rope.tensionA, s.tow.rope.tensionB)
+    }, () => s.game.state !== 'TOWED')
+    const steady = s.tow.rope.tensionB
+    log(`snatch peak ${peak.toFixed(0)} steady ${steady.toFixed(0)} ratio ${(peak / steady).toFixed(2)}`)
+    expect(s.game.state).toBe('TOWED')
+    expect(peak).toBeLessThan(3 * steady)
+  })
+
+  it('S gives a clear nose-down attitude (<= -15 deg, W >= +10), no crash holding S all the way down at L = 30, release recovers', () => {
+    // W reference
+    const w = towedAt(30, 20)
+    w.game.input.pitch = 1
+    let wMax = -99
+    w.run(2, () => {
+      wMax = Math.max(wMax, deg(w.g.pitchAngle))
+    })
+    // S: attitude after 2 s
+    const s = towedAt(30, 20)
+    s.game.input.pitch = -1
+    let sMin = 99
+    s.run(2, () => {
+      sMin = Math.min(sMin, deg(s.g.pitchAngle))
+    })
+    const pitch2 = deg(s.g.pitchAngle)
+    log(`W max ${wMax.toFixed(1)} S min ${sMin.toFixed(1)} S@2s ${pitch2.toFixed(1)}`)
+    expect(pitch2).toBeLessThanOrEqual(-15)
+    expect(wMax).toBeGreaterThanOrEqual(10)
+    // keep holding S down to the surface: skims, never crashes
+    let minAlt = 99
+    s.run(20, () => {
+      minAlt = Math.min(minAlt, s.g.altitude)
+    }, () => s.game.state !== 'TOWED')
+    expect(s.game.state).toBe('TOWED')
+    log('hold S 22 s: minAlt', minAlt)
+    // release: levels off and climbs / holds
+    s.game.input.pitch = 0
+    s.run(4, undefined, () => s.game.state !== 'TOWED')
+    expect(s.game.state).toBe('TOWED')
+    expect(Math.abs(deg(s.g.pitchAngle))).toBeLessThan(15)
+    expect(s.g.body.vel.y).toBeGreaterThan(-1.5)
+  })
+
   it('holding S dives promptly at L = 20 / 50 / 100 (>= 3 m/s sink within 1 s), releasing it levels off, W still climbs', () => {
     for (const L of [20, 50, 100]) {
       const r = holdS(L)
       expect(r.vy1).toBeLessThan(-3)
-      expect(r.minVy).toBeGreaterThan(-5.5)
+      // S now holds a real nose-down dive (about 15 deg path): sink up to ~8.5 m/s; the flare keeps the water impact below crashVy
+      expect(r.minVy).toBeGreaterThan(-9.5)
       expect(r.state).toBe('TOWED')
       if (L === 50) expect(r.alt0 - r.alt).toBeGreaterThan(15)
     }

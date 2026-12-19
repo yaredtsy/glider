@@ -164,10 +164,12 @@ export class Rope {
     let vTarget = 0
     if (Math.abs(dL) > 1e-4) {
       const rate = dL > 0 ? c.maxPayRate * this.payScale : Math.min(c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
-      vTarget = dir * Math.min(rate, Math.sqrt(2 * c.winchAccel * Math.abs(dL)))
+      vTarget = dir * Math.min(rate, Math.sqrt(2 * c.winchBrake * Math.abs(dL)))
     }
     const dv = vTarget - this.winchSpeed
-    const maxDv = c.winchAccel * dt
+    // speeding up is limited by winchAccel, slowing down by the (gentler) winchBrake
+    const slowing = Math.abs(vTarget) < Math.abs(this.winchSpeed) || vTarget * this.winchSpeed < 0
+    const maxDv = (slowing ? c.winchBrake : c.winchAccel) * dt
     this.winchSpeed += Math.abs(dv) <= maxDv ? dv : Math.sign(dv) * maxDv
     // never overshoot the target
     let step = this.winchSpeed * dt

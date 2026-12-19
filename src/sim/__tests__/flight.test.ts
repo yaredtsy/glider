@@ -829,7 +829,7 @@ describe('Player path (sea state 1)', () => {
     s.run(14)
     expect(s.game.state).toBe('TOWED')
     // a gentle descent onto the water at 22 m/s (the boat tows at ~24 with its speed hold)
-    place(s, 0.7, 22, -2.5, 8)
+    place(s, 0.45, 22, -2.5, 8)
     s.game.input.pitch = 0
     let wetMax = 0
     let kq = 0

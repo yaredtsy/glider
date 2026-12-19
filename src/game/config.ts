@@ -101,6 +101,15 @@ export const config = {
     towDamp: 0,
     /** damping rate (1/s) of the glider's vertical swing across the taut rope (kills the elevation pendulum) */
     /** one-sided tow damper (1/s): resists the glider closing on the boat along a taut line (anti-slack; never pushes it forward), fades near the water */
+    /** winch pay-out follow: push on the glider (1/s per m/s the line outruns it), capped at payFollowMaxG g, plus payLiftAssist (fraction of weight) at payAssistRate m/s of pay-out */
+    payFollowGain: 10,
+    payFollowMaxG: 2,
+    payLiftAssist: 0.45,
+    payAssistRate: 12,
+    /** line-end snubber: brakes a glider still drifting out faster than the line by snubGain (1/s), capped at snubMaxG g, over the last snubTime s of slack */
+    snubGain: 6,
+    snubMaxG: 2,
+    snubTime: 0.5,
     towCloseDamp: 4,
     towSwingDamp: 6,
     /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
@@ -132,6 +141,9 @@ export const config = {
     maxLegSwingDeg: 30,
     /** opposite torso counter-twist at lean = +-1 (deg) */
     torsoTwistDeg: 8,
+    /** pitch posture: chest / head tilt (deg) at full S (forward-down) or full W (up) */
+    torsoPitchDeg: 14,
+    headPitchDeg: 30,
     /** seconds for the pose to blend standing <-> prone */
     poseTime: 0.9,
     /** lean input smoothing (1/s) */
@@ -148,7 +160,7 @@ export const config = {
     kneeDegPerMs2: 1.2,
     kneeMaxDeg: 22,
     /** max elevon flap deflection (deg) */
-    maxFlapDeg: 25,
+    maxFlapDeg: 35,
     /** pitch/roll command smoothing (1/s) */
     cmdRate: 10,
     /** local points in the glider frame (forward -Z, up +Y, origin at the rider's hips) */
@@ -277,7 +289,15 @@ export const config = {
       trimDeg: 8,
       /** W / S command the angle of attack: neutral = trimDeg, full W = maxAlphaDeg (just under the stall), full S = minAlphaDeg */
       maxAlphaDeg: 14.4,
-      minAlphaDeg: -1,
+      minAlphaDeg: -9,
+      /** dive flare: S authority fades out between flareHiAlt and flareLoAlt (m above the water); below flareHiAlt a sink faster than flareSink (m/s) adds flareGain deg of alpha per m/s */
+      /** full S settles at about this descent angle (deg) with diveHold rad of extra alpha per rad of steeper path */
+      diveGammaDeg: 15,
+      diveHold: 1.5,
+      flareHiAlt: 8,
+      flareLoAlt: 3,
+      flareSink: 3,
+      flareGain: 2,
       /** flight-path feedback on the commanded alpha (phugoid damping): alpha target -= pathDamp * path angle */
       pathDamp: 0.35,
       pitchStiff: 14,
@@ -376,20 +396,22 @@ export const config = {
     warnFrac: 0.85,
     minLength: 3,
     maxLength: 140,
-    maxPayRate: 10,
-    maxReelRate: 10,
+    maxPayRate: 16,
+    maxReelRate: 16,
     /** winch power (W): reel rate = min(maxReelRate, power / tension) */
-    winchPower: 10000,
+    winchPower: 40000,
     /** winch speed change limit (m/s^2) */
-    winchAccel: 40,
+    winchAccel: 80,
+    /** winch braking (m/s^2) when the key is released or the target is reached: a gentle stop, so the glider is not snatched */
+    winchBrake: 25,
     /** extra rope length beyond the winch -> mount distance while docked (m) */
     dockedSlack: 0.3,
     /** glider tow: pay-out slows to a stop as slack builds up past half of this, and stops at this much (m) */
-    paySlackLimit: 3,
+    paySlackLimit: 8,
     /** pay-out speed cap with the glider on the line (m/s) */
-    gliderPayRate: 9,
+    gliderPayRate: 16,
     /** while the glider is above payFloorAlt (m) the pay-out never drops below this speed (m/s), even on a slack-ish line */
-    payFloorRate: 7,
+    payFloorRate: 15,
     payFloorAlt: 5,
     /** glider pay-out is drawn by the glider: it starts above payTensionMin (N) and reaches the full rate at payTensionFull */
     payTensionMin: 100,
@@ -464,6 +486,8 @@ export const config = {
     /** velocity look-ahead: seconds of travel added to the look target, capped (m) */
     lookAheadTime: 0.22,
     lookAheadMax: 7,
+    /** most the look target may drop with a descent (m): keeps the horizon steady so a nose-down glider reads nose-down */
+    lookDownMax: 0.8,
     /** camera roll as a fraction of the glider bank, and its spring stiffness */
     bankFollow: 0.25,
     rollStiff: 5,
@@ -519,6 +543,7 @@ export const config = {
     lookStiff: 9,
     lookAheadTime: 0.2,
     lookAheadMax: 6,
+    lookDownMax: 2,
     /** boat lean follow (fraction of the boat's roll) */
     bankFollow: 0.15,
     rollStiff: 5,

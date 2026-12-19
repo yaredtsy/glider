@@ -165,7 +165,11 @@ export class TowSystem {
     const c = config.rope
     if (this.winchCmd > 0) r.targetLength = c.maxLength
     else if (this.winchCmd < 0) r.targetLength = c.minLength
-    else if (this.prevWinchCmd !== 0) r.targetLength = r.L
+    else if (this.prevWinchCmd !== 0) {
+      // release: stop where the brake can stop it from the current speed (instead of an instant halt)
+      const v = r.winchSpeed
+      r.targetLength = r.L + (Math.sign(v) * v * v) / (2 * c.winchBrake)
+    }
     this.prevWinchCmd = this.winchCmd
   }
 
@@ -200,6 +204,7 @@ export class TowSystem {
     g.boatVelY = b.vel.y
     g.ropeLenRate = this.rope.winchSpeed
     g.ropeDist = d
+    g.ropeSlack = this.rope.L - d
     const inv = d > 1e-3 ? 1 / d : 0
     g.ropeDirX = _w1.x * inv
     g.ropeDirY = _w1.y * inv

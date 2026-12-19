@@ -274,7 +274,9 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
   }
   spring(st.lookX, bfx * p.lookAhead + lax, p.lookStiff, dt)
   spring(st.lookZ, bfz * p.lookAhead + laz, p.lookStiff, dt)
-  spring(st.lookY, p.lookRise + clamp(f.vy * p.lookAheadTime, -2, 2), p.lookStiff, dt)
+  // the vertical lead is deliberately small on the way down: a camera that pitches along a dive path would flatten the
+  // glider's nose-down attitude on screen. The view follows heading and height only, never the body pitch.
+  spring(st.lookY, p.lookRise + clamp(f.vy * p.lookAheadTime, -p.lookDownMax, 2), p.lookStiff, dt)
   _look.set(f.x + st.lookX.x, st.anchorY.x + st.lookY.x, f.z + st.lookZ.x)
 
   // ---- boat: pull the look target toward it when it is far off-axis, pull back / raise to keep it in frame

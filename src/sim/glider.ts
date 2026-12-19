@@ -100,6 +100,8 @@ export class Glider implements TowedBody {
   ropeLenRate = 0
   /** winch -> mount distance (m) */
   ropeDist = 10
+  /** rope length minus winch -> mount distance (m, + = slack) */
+  ropeSlack = 0
   /** boat horizontal velocity (set by the tow system) */
   boatVelX = 0
   boatVelY = 0
@@ -317,6 +319,32 @@ export class Glider implements TowedBody {
       F.y -= kp * uy
       F.z -= kp * uz
     }
+    // winch pay-out follow (arcade): the drum lets line out faster than a 24 m/s glider can shed speed with drag alone.
+    // While it pays out, the glider is pushed away from the winch until it keeps up with the line (so the line does not
+    // go slack), and a share of its weight is carried while its airspeed is bled off. One-sided: a taut line stops it.
+    if (this.ropeLenRate > 0.5) {
+      const u = this.ropeLenRate
+      const rr = (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ
+      if (rr < u) {
+        const f = Math.min(tw.payFollowGain * (u - rr), tw.payFollowMaxG * g) * b.mass
+        F.x += f * this.ropeDirX
+        F.y += f * this.ropeDirY
+        F.z += f * this.ropeDirZ
+      }
+      F.y += tw.payLiftAssist * b.mass * g * clamp(u / tw.payAssistRate, 0, 1)
+    }
+    // line-end snubber (arcade shock absorber): a glider that is still drifting away from the winch faster than the line
+    // runs out is braked over the last bit of slack, so the line stops it softly instead of snatching it
+    {
+      const rrr = (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ - Math.max(0, this.ropeLenRate)
+      if (rrr > 0.5) {
+        const engage = 1 - smooth01((this.ropeSlack - tw.snubTime * rrr - 0.3) / 1.5)
+        const f = engage * Math.min(tw.snubGain * rrr, tw.snubMaxG * g) * b.mass
+        F.x -= f * this.ropeDirX
+        F.y -= f * this.ropeDirY
+        F.z -= f * this.ropeDirZ
+      }
+    }
     const liftScale = 1 - edge * (1 - tw.windowLiftMin)
     // the kite also sinks back a little at the edge (arcade: keeps it from hovering over the boat)
     const over = this.ropeTaut * clamp((this.ropeElevation - tw.maxElevationDeg * DEG) / (8 * DEG), 0, 1)
@@ -367,8 +395,17 @@ export class Glider implements TowedBody {
       // plus a little flight-path feedback (stability augmentation): climbing lowers the commanded alpha, sinking raises
       // it, which damps the long-period (phugoid) altitude swing on a short rope
       const gamma = Math.atan2(b.vel.y, Math.hypot(b.vel.x, b.vel.z))
+      // dive authority (S) fades out near the water (flare): holding S skims down to the surface instead of slamming in
+      const diveAuth = smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt))
+      const pcEff = pc >= 0 ? pc : pc * diveAuth
+      // ... and (while S is held) a sink-rate flare: pulling more nose-up the faster it sinks close to the water
+      const flare = clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * (1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)))
       const aTarget =
-        (pc >= 0 ? c.trimDeg + pc * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pc * (c.trimDeg - c.minAlphaDeg)) * DEG -
+        (pcEff >= 0 ? c.trimDeg + pcEff * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pcEff * (c.trimDeg - c.minAlphaDeg)) * DEG +
+        flare * DEG +
+        // lift-limited dive: S asks for a steady descent of about diveGammaDeg, so the nose-down attitude (alpha + path angle)
+        // settles instead of the dive steepening without limit; the further past that angle, the more alpha is pulled in
+        clamp(c.diveHold * (-gamma - -pcEff * c.diveGammaDeg * DEG), 0, 12 * DEG) * (pcEff < 0 ? 1 : 0) -
         clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG) -
         edge * tw.windowNoseDownDeg * DEG
       let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))

@@ -217,8 +217,10 @@ export function buildRider(): RiderRig {
     leanG.rotation.set(-r.bodyLeanFwd * pm, 0, -r.bodyLeanSide * pm)
     pelvis.position.y = MathUtils.lerp(hipStand, c.proneHipHeight, pe)
     pelvis.rotation.x = -pe * Math.PI * 0.5
-    torso.rotation.set(MathUtils.lerp(-0.12, 0.12, pe), -r.lean * c.torsoTwistDeg * DEG, 0)
-    head.rotation.x = pe * 1.15 - torso.rotation.x * 0.5
+    // S (r.pitch > 0, elevons down) tips the chest and head forward-down, W (r.pitch < 0) lifts them: the rider flies the pitch
+    const dive = pe * r.pitch
+    torso.rotation.set(MathUtils.lerp(-0.12, 0.12, pe) - dive * c.torsoPitchDeg * DEG, -r.lean * c.torsoTwistDeg * DEG, 0)
+    head.rotation.x = pe * 1.15 - torso.rotation.x * 0.5 - dive * c.headPitchDeg * DEG
 
     glider.update(r)
 
