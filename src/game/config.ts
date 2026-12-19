@@ -191,6 +191,84 @@ export const config = {
       flapLength: 0.3,
       flapWidth: 0.07,
     },
+    /** Phase 5 flight body. Body frame: forward -Z, up +Y, right +X (same as the rig). */
+    flight: {
+      mass: 95,
+      /** body-frame principal inertia (kg m^2): x = pitch axis, y = yaw axis, z = roll (long) axis */
+      inertia: [35, 40, 15] as [number, number, number],
+      /** centre of mass relative to the rig origin (hips), glider frame. The rope mount is config.rider.mountPoint. */
+      cg: [0, 0.3, -0.35] as [number, number, number],
+      airDensity: 1.2,
+      /** wing area (m2) at full fold, and the arcade multiplier on top of it */
+      wingArea: 3.6,
+      liftBoost: 2.4,
+      /** lift slope (1/rad), zero-lift offset (deg), stall angle (deg) and the width over which the stall develops (deg) */
+      CLalpha: 3.4,
+      alpha0Deg: 2,
+      stallDeg: 16,
+      stallWidthDeg: 10,
+      /** post-stall flat-plate coefficients: CL = CLpost sin(2a), CD = CDpost sin^2(a) */
+      CLpost: 1.0,
+      CDpost: 1.3,
+      CD0: 0.025,
+      /** induced drag factor: CD = CD0 + k CL^2 */
+      k: 0.115,
+      /** extra body drag area that does not scale with the fold (m2) */
+      bodyCdA: 0.12,
+      /** structural / arcade load-factor limit: lift never exceeds this many g */
+      maxG: 1.6,
+      /** side force per rad of sideslip (in CL units) */
+      CYbeta: 0.8,
+      /** pitch: trim alpha (deg), stiffness (N m per Pa per rad), control (N m per Pa at full stick) */
+      trimDeg: 8,
+      /** W / S command the angle of attack: neutral = trimDeg, full W = maxAlphaDeg (just under the stall), full S = minAlphaDeg */
+      maxAlphaDeg: 14.4,
+      minAlphaDeg: 0,
+      /** flight-path feedback on the commanded alpha (phugoid damping): alpha target -= pathDamp * path angle */
+      pathDamp: 0.35,
+      pitchStiff: 8,
+      /** extra auto-level of the pitch attitude toward 0 when there is no input (N m/rad) */
+      pitchLevel: 0,
+      /** roll: control (N m per Pa), auto-level spring (N m per Pa per rad of bank), dihedral (per rad of sideslip) */
+      rollControl: 0.75,
+      rollLevel: 0.9,
+      dihedral: 0.5,
+      /** yaw: weathervane (N m per Pa per rad), coordinated yaw per unit roll command */
+      yawStiff: 1.2,
+      yawCoord: 0.15,
+      /** angular damping per m/s of airspeed (N m s/rad per m/s), pitch / yaw / roll */
+      pitchDamp: 20,
+      yawDamp: 6,
+      rollDamp: 3.5,
+      /** angular damping that does not depend on airspeed (N m s/rad), pitch / yaw / roll */
+      baseDamp: [6, 8, 4] as [number, number, number],
+      /** water contact */
+      draft: 0.15,
+      /** damping ratio of the water contact (>1: inelastic, skims instead of bouncing) */
+      contactDamping: 1.4,
+      waterLin: 30,
+      waterQuad: 1.0,
+      planeStart: 4,
+      planeFull: 12,
+      planeDragCut: 0.75,
+      planeLift: 1.0,
+      /** crash limits */
+      /** vertical impact speed (m/s), nose-down pitch (deg) into the water, bank (deg) with a tip in the water */
+      crashVy: 5,
+      crashNoseDeg: 25,
+      crashBankDeg: 40,
+      /** fully submerged: centre this far under the surface (m); stopped in the water: speed (m/s) */
+      crashSubmerge: 0.5,
+      crashStopSpeed: 1.5,
+      /** arcade launch assist: upward force as a fraction of weight while the wings unfold (fades with the fold) */
+      launchAssist: 0.8,
+      /** torque authority floor while the wings are still folding (fraction) */
+      minAuthority: 0.5,
+      /** minimum speed (m/s) for a wing-tip hit to count */
+      crashWingSpeed: 12,
+      /** alpha (fraction of stall) for the HUD stall warning */
+      stallWarnFrac: 0.85,
+    },
     preview: {
       /** -1 = off, else 0..1 */
       foldOverride: -1,
@@ -244,6 +322,13 @@ export const config = {
     winchAccel: 20,
     /** extra rope length beyond the winch -> mount distance while docked (m) */
     dockedSlack: 0.3,
+    /** glider tow: pay-out slows to a stop as slack builds up past half of this, and stops at this much (m) */
+    paySlackLimit: 1.2,
+    /** pay-out speed cap with the glider on the line (m/s) */
+    gliderPayRate: 3.5,
+    /** glider pay-out is drawn by the glider: it starts above payTensionMin (N) and reaches the full rate at payTensionFull */
+    payTensionMin: 100,
+    payTensionFull: 250,
     /** rope length when the kite test is started (m) */
     kiteLength: 25,
   },
@@ -269,6 +354,53 @@ export const config = {
     /** visual bank (rad) per m/s^2 of lateral acceleration, max (deg) */
     bankPerAccel: 0.06,
     bankMaxDeg: 50,
+  },
+  controls: {
+    /** glider pitch / roll axis smoothing (full range per second) */
+    axisRate: 4,
+    /** boat throttle lever speed (full range per second) */
+    leverRate: 0.6,
+  },
+  game: {
+    /** boat speed (m/s) needed to launch */
+    launchSpeed: 11,
+    /** jump impulse: up and backward (m/s) */
+    jumpUp: 4.5,
+    jumpBack: 1,
+    /** extra rope length at launch (m) */
+    launchSlack: 1,
+    /** the winch pays out to this length during the launch (m), so the jump does not snatch the rope */
+    launchRope: 15,
+    /** blend of the rig from the plate to the body at launch (s) */
+    launchBlend: 0.2,
+    /** dock conditions */
+    dockMaxLength: 4,
+    dockDistance: 2.5,
+    dockRelSpeed: 5,
+    dockTime: 1.0,
+    /** crash: camera hold / respawn delay (s) and the throttle lever on respawn */
+    respawnDelay: 2,
+    respawnLever: 0.4,
+  },
+  flightCam: {
+    distance: 9,
+    height: 2.6,
+    /** look-at: metres ahead of the glider and above it (puts the glider in the lower third) */
+    lookAhead: 6,
+    lookRise: 1.3,
+    yawFollow: 2.5,
+    follow: 6,
+    rollFollow: 0.3,
+    /** weight of the boat in the look target when it is far off-axis (0..1) */
+    boatBlend: 0.55,
+    /** angle (rad) off the view axis where the boat starts to pull the look target, and the ramp width */
+    boatAngle: 0.3,
+    boatRamp: 0.6,
+    fovMin: 62,
+    fovMax: 76,
+    fovSpeed: 24,
+    minClearance: 1.5,
+    orbitReturn: 3,
   },
   towCam: {
     /** camera distance behind the focus = back0 + backPerL * L (m) */
@@ -321,6 +453,8 @@ export const config = {
   debug: {
     showLeva: false,
     paused: false,
+    /** G/H fold + pose preview toggles and K test kite (off in normal play) */
+    devKeys: false,
   },
 }
 

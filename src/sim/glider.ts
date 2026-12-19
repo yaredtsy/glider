@@ -1,0 +1,409 @@
+import { MathUtils, Quaternion, Vector3 } from 'three'
+import { config } from '../game/config'
+import { effectiveWingFactor } from './gliderKinematics'
+import type { RiderState } from './rider'
+import { RigidBody } from './rigidBody'
+import type { TowBoat } from './towboat'
+import type { TowedBody } from './towedBody'
+import { heightAt, waterVelocityAt } from './waves'
+
+const clamp = MathUtils.clamp
+const DEG = Math.PI / 180
+const smooth01 = (x: number) => {
+  const t = clamp(x, 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
+const _wv = { x: 0, y: 0, z: 0 }
+const _vb = new Vector3()
+const _wl = new Vector3()
+const _fl = new Vector3()
+const _tl = new Vector3()
+const _fw = new Vector3()
+const _tw = new Vector3()
+const _up = new Vector3()
+const _p = new Vector3()
+const _r = new Vector3()
+const _vp = new Vector3()
+const _f = new Vector3()
+const _qi = new Quaternion()
+const _m = new Vector3()
+
+export type CrashReason = '' | 'impact' | 'tumble' | 'wing'
+
+/** water contact points in the rig (hips) frame, with the share of the support each carries */
+const CONTACT: { x: number; y: number; z: number; w: number; tip: boolean }[] = [
+  { x: 0, y: -0.15, z: -0.55, w: 0.45, tip: false },
+  { x: 0, y: -0.15, z: -0.15, w: 0.45, tip: false },
+  { x: -1.3, y: 0.15, z: 0.1, w: 0.05, tip: true },
+  { x: 1.3, y: 0.15, z: 0.1, w: 0.05, tip: true },
+]
+
+/**
+ * The flying rider + angel-jet glider. One 6-DOF body (origin = centre of mass). Body frame: forward -Z,
+ * up +Y, right +X, the same as the rider rig, so the mesh takes the quaternion directly.
+ *
+ * Aero (PLAN 4.4): alpha / beta from the air-relative velocity in the body frame; CL linear to the stall,
+ * then a soft blend to a flat-plate curve; CD = CD0 + k CL^2 with the same blend; a side force from beta.
+ * Wing area scales with `effectiveWingFactor(fold)`, so a packed or folding wing gives little lift.
+ * Torques (q = 1/2 rho V^2, all scaled by the fold factor): pitch stiffness toward the trim alpha, yaw
+ * weathervane, roll auto-level spring + dihedral, damping on all axes; W/S, A/D add elevon torques.
+ * Because the roll spring is always on, A/D command a bank angle (bank = rollControl / rollLevel * input).
+ */
+export class Glider implements TowedBody {
+  active = false
+  readonly body = new RigidBody(config.glider.flight.mass, new Vector3(35, 40, 15))
+  readonly attach = new Vector3()
+  /** pitch / roll commands (-1..1, smoothed by the game): W = +pitch (nose up), D = +roll (right bank) */
+  pitchCmd = 0
+  rollCmd = 0
+  /** true while LAUNCHING: arcade lift assist (fraction of weight, fading out as the wings open) */
+  launching = false
+
+  /** held non-rope force / torque (world) for the current step */
+  readonly force = new Vector3()
+  readonly torque = new Vector3()
+  /** CG -> rope mount, glider frame */
+  readonly mountLocal = new Vector3()
+  /** CG offset from the rig origin, glider frame */
+  readonly cg = new Vector3()
+
+  // kinematic docking
+  kinematic = false
+  readonly dockPos = new Vector3()
+  readonly dockVel = new Vector3()
+  readonly dockQuat = new Quaternion()
+  dockRate = 6
+
+  // telemetry
+  airspeed = 0
+  /** angle of attack / sideslip (rad) */
+  alpha = 0
+  beta = 0
+  /** bank, + = right wing down (rad); pitch attitude, + = nose up (rad) */
+  bank = 0
+  pitchAngle = 0
+  altitude = 0
+  /** vertical speed (m/s, + up) */
+  climb = 0
+  stalled = false
+  stallWarn = false
+  foldFactor = 0
+  cl = 0
+  wet = 0
+  crashed = false
+  crashReason: CrashReason = ''
+
+  private lastFold = -1
+  private readonly p0 = new Vector3()
+  private readonly q0 = new Quaternion()
+
+  constructor(private readonly rider: RiderState) {
+    this.refreshGeometry()
+  }
+
+  get pos() {
+    return this.body.pos
+  }
+
+  private refreshGeometry() {
+    const c = config.glider.flight
+    const b = this.body
+    b.mass = c.mass
+    b.invMass = 1 / c.mass
+    b.inertia.set(c.inertia[0], c.inertia[1], c.inertia[2])
+    this.cg.fromArray(c.cg)
+    this.mountLocal.copy(this.rider.mountPoint).sub(this.cg)
+  }
+
+  /** Visual hips -> CG offset in the rig's (blended) glider frame: the glider frame is pitched up by (1 - pose) * 90 deg. */
+  hipsToCg(out: Vector3): Vector3 {
+    const th = (1 - this.rider.poseEased) * Math.PI * 0.5
+    const s = Math.sin(th)
+    const c = Math.cos(th)
+    // Rx(th) * cg
+    return out.set(this.cg.x, this.cg.y * c - this.cg.z * s, this.cg.y * s + this.cg.z * c)
+  }
+
+  /** World position of the standing hips on the boat plate. */
+  standingHips(boat: TowBoat, out: Vector3): Vector3 {
+    const ps = boat.plateStandPoint
+    _m.set(ps.x, ps.y + this.rider.pelvisHeight(), ps.z)
+    return boat.body.localToWorld(_m, out)
+  }
+
+  /** Spawn at the rider's current world transform with the boat's velocity plus the jump impulse. */
+  spawn(boat: TowBoat) {
+    this.refreshGeometry()
+    const bb = boat.body
+    const c = config.game
+    this.active = true
+    this.kinematic = false
+    this.launching = false
+    this.crashed = false
+    this.crashReason = ''
+    this.pitchCmd = this.rollCmd = 0
+    this.standingHips(boat, _p)
+    this.hipsToCg(_r).applyQuaternion(bb.quat)
+    this.body.reset(_p.add(_r), bb.quat)
+    bb.pointVelocity(_p.copy(this.body.pos), _vp)
+    this.body.vel.copy(_vp)
+    this.body.vel.y += c.jumpUp
+    _r.set(0, 0, 1).applyQuaternion(bb.quat)
+    this.body.vel.addScaledVector(_r, c.jumpBack)
+    this.body.angVel.set(0, 0, 0)
+    this.updateAttach()
+    this.altitude = this.body.pos.y
+    this.p0.copy(this.body.pos)
+    this.q0.copy(this.body.quat)
+    this.lastFold = -1
+  }
+
+  despawn() {
+    this.active = false
+    this.launching = false
+    this.kinematic = false
+  }
+
+  /**
+   * CG -> rope mount in the body frame. The rig's glider frame is pitched up by (1 - pose) * 90 deg relative to
+   * the body while the rider is still standing, so the mount follows the rig (no pop at launch / landing).
+   */
+  mountOffset(out: Vector3): Vector3 {
+    const th = (1 - this.rider.poseEased) * Math.PI * 0.5
+    const s = Math.sin(th)
+    const c = Math.cos(th)
+    const m = this.mountLocal
+    return out.set(m.x, m.y * c - m.z * s, m.y * s + m.z * c)
+  }
+
+  /** Rope mount in world space. */
+  updateAttach() {
+    this.body.dirToWorld(this.mountOffset(_r), _r)
+    this.attach.copy(this.body.pos).add(_r)
+  }
+
+  beginStep() {
+    this.p0.copy(this.body.pos)
+    this.q0.copy(this.body.quat)
+  }
+
+  finishStep(_dt: number) {
+    this.body.prevPos.copy(this.p0)
+    this.body.prevQuat.copy(this.q0)
+  }
+
+  /** Lift coefficient and drag coefficient for the (zero-lift shifted) angle `a` (rad, wrapped to +-pi). Writes cl / cd. */
+  private curve(a: number, out: { cl: number; cd: number; stall: number }) {
+    const c = config.glider.flight
+    const x = Math.abs(a)
+    const sgn = a < 0 ? -1 : 1
+    const aS = c.stallDeg * DEG
+    const lin = c.CLalpha * Math.min(x, aS)
+    const clMax = c.CLalpha * aS
+    let cl: number
+    let cd: number
+    const pre = c.CD0 + c.k * lin * lin
+    if (x <= aS) {
+      cl = lin
+      cd = pre
+      out.stall = 0
+    } else {
+      const s = smooth01((x - aS) / (c.stallWidthDeg * DEG))
+      const post = c.CLpost * Math.sin(2 * x)
+      cl = clMax * (1 - s) + post * s
+      cd = pre * (1 - s) + (c.CD0 + c.CDpost * Math.sin(x) * Math.sin(x)) * s
+      out.stall = s
+    }
+    out.cl = sgn * cl
+    out.cd = cd
+  }
+  private readonly cv = { cl: 0, cd: 0, stall: 0 }
+
+  /** Gravity + aero + control torques + water contact, held over the step. Writes force / torque. */
+  computeForces(t: number, _dt = 1 / 60) {
+    this.refreshGeometry()
+    const c = config.glider.flight
+    const b = this.body
+    const g = config.sim.gravity
+    const F = this.force
+    const T = this.torque
+    F.set(0, -b.mass * g, 0)
+    T.set(0, 0, 0)
+    if (this.launching) F.y += c.launchAssist * b.mass * g * (1 - smooth01(this.rider.fold))
+
+    if (this.rider.fold !== this.lastFold) {
+      this.lastFold = this.rider.fold
+      this.foldFactor = effectiveWingFactor(this.rider.fold)
+    }
+    const fold = this.foldFactor
+
+    // body-frame kinematics
+    b.worldToLocalDir(b.vel, _vb)
+    _qi.copy(b.quat).invert()
+    _wl.copy(b.angVel).applyQuaternion(_qi)
+    _up.set(0, 1, 0).applyQuaternion(_qi) // world up in the body frame
+    this.bank = Math.asin(clamp(-_up.x, -1, 1))
+    this.pitchAngle = Math.asin(clamp(-_up.z, -1, 1))
+    this.climb = b.vel.y
+
+    const V = _vb.length()
+    this.airspeed = V
+    const S = c.wingArea * c.liftBoost * fold
+    _fl.set(0, 0, 0)
+    _tl.set(0, 0, 0)
+    this.stalled = false
+    this.stallWarn = false
+    this.cl = 0
+    if (V > 0.5) {
+      const q = 0.5 * c.airDensity * V * V
+      const alpha = Math.atan2(-_vb.y, -_vb.z)
+      const beta = Math.asin(clamp(_vb.x / V, -1, 1))
+      this.alpha = alpha
+      this.beta = beta
+      let a = alpha + c.alpha0Deg * DEG
+      a = Math.atan2(Math.sin(a), Math.cos(a))
+      this.curve(a, this.cv)
+      const cl = this.cv.cl
+      this.cl = cl
+      const aAbs = Math.abs(a)
+      this.stalled = aAbs > c.stallDeg * DEG && fold > 0.5
+      this.stallWarn = aAbs > c.stallDeg * DEG * c.stallWarnFrac && fold > 0.5
+      const ivx = _vb.x / V
+      const ivy = _vb.y / V
+      const ivz = _vb.z / V
+      // lift: perpendicular to the velocity and the span axis (x): xhat cross vhat = (0, -vz, vy)
+      const ln = Math.hypot(ivy, ivz)
+      if (ln > 1e-3) {
+        const lm = clamp(q * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g)
+        _fl.y += (lm * -ivz) / ln
+        _fl.z += (lm * ivy) / ln
+      }
+      // drag along -v, plus the fold-independent body drag area
+      const dm = q * (S * this.cv.cd + c.bodyCdA)
+      _fl.x -= dm * ivx
+      _fl.y -= dm * ivy
+      _fl.z -= dm * ivz
+      // side force from sideslip
+      _fl.x -= q * S * c.CYbeta * beta
+
+      // ---- torques (body frame; + x = nose up, + y = nose left, + z = right wing up)
+      const auth = c.minAuthority + (1 - c.minAuthority) * fold
+      const pc = this.pitchCmd
+      const rc = this.rollCmd
+      // W / S command the angle of attack the pitch stiffness drives toward
+      // plus a little flight-path feedback (stability augmentation): climbing lowers the commanded alpha, sinking raises
+      // it, which damps the long-period (phugoid) altitude swing on a short rope
+      const gamma = Math.atan2(b.vel.y, Math.hypot(b.vel.x, b.vel.z))
+      const aTarget =
+        (pc >= 0 ? c.trimDeg + pc * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pc * (c.trimDeg - c.minAlphaDeg)) * DEG -
+        clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG)
+      let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
+      let tz = -q * c.rollControl * rc + q * c.rollLevel * this.bank + q * c.dihedral * beta
+      let ty = -q * c.yawStiff * beta - q * c.yawCoord * rc
+      tx = tx * auth - c.pitchDamp * V * auth * _wl.x
+      tz = tz * auth - c.rollDamp * V * auth * _wl.z
+      ty = ty * auth - c.yawDamp * V * auth * _wl.y
+      _tl.set(tx, ty, tz)
+    } else {
+      this.alpha = this.beta = 0
+    }
+    // airspeed-independent damping (keeps a packed / slow body from spinning)
+    _tl.x -= c.baseDamp[0] * _wl.x
+    _tl.y -= c.baseDamp[1] * _wl.y
+    _tl.z -= c.baseDamp[2] * _wl.z
+
+    F.add(b.dirToWorld(_fl, _fw))
+    T.add(b.dirToWorld(_tl, _tw))
+
+    this.waterContact(t)
+  }
+
+  /** Buoyancy + planing skim + drag at the contact points; also the crash tests. */
+  private waterContact(t: number) {
+    const c = config.glider.flight
+    const b = this.body
+    const g = config.sim.gravity
+    const F = this.force
+    const T = this.torque
+    this.wet = 0
+    // altitude of the centre above the local water surface
+    this.altitude = b.pos.y - heightAt(b.pos.x, b.pos.z, t)
+    if (this.altitude > 3) return
+
+    const K = (b.mass * g) / c.draft
+    const crit = 2 * c.contactDamping * Math.sqrt(K * b.mass)
+    waterVelocityAt(b.pos.x, b.pos.z, t, _wv)
+    const wcy = _wv.y
+    const rvx = b.vel.x - _wv.x
+    const rvz = b.vel.z - _wv.z
+    const rs = Math.hypot(rvx, rvz)
+    const sp01 = clamp((rs - c.planeStart) / (c.planeFull - c.planeStart), 0, 1)
+    const plane = sp01 * sp01 * (3 - 2 * sp01)
+    let anyWet = false
+    let tipWet = false
+    for (let i = 0; i < CONTACT.length; i++) {
+      const cp = CONTACT[i]
+      // point relative to the CG, rotated to world
+      _r.set(cp.x - this.cg.x, cp.y - this.cg.y, cp.z - this.cg.z).applyQuaternion(b.quat)
+      _p.copy(b.pos).add(_r)
+      const depth = heightAt(_p.x, _p.z, t) - _p.y
+      if (depth <= 0) continue
+      anyWet = true
+      if (cp.tip) tipWet = true
+      waterVelocityAt(_p.x, _p.z, t, _wv)
+      b.pointVelocity(_p, _vp)
+      const vx = _vp.x - _wv.x
+      const vy = _vp.y - _wv.y
+      const vz = _vp.z - _wv.z
+      const s = Math.min(depth, 1)
+      const wet = clamp(depth / (2 * c.draft), 0, 1)
+      this.wet = Math.max(this.wet, wet)
+      let fy = cp.w * K * s * (1 + 4 * s) - cp.w * crit * vy
+      if (fy < 0) fy = 0
+      fy += c.planeLift * b.mass * g * plane * wet * cp.w
+      const dr = (c.waterLin + c.waterQuad * rs) * (1 - c.planeDragCut * plane) * wet * cp.w
+      _f.set(-dr * vx, fy, -dr * vz)
+      F.add(_f)
+      T.add(_m.crossVectors(_r, _f))
+    }
+    if (anyWet && !this.crashed) {
+      const vRelY = b.vel.y - wcy
+      const speed = Math.hypot(rvx, vRelY, rvz)
+      if (vRelY < -c.crashVy) this.crash('impact')
+      else if (this.pitchAngle < -c.crashNoseDeg * DEG && speed > 3) this.crash('tumble')
+      else if (tipWet && Math.abs(this.bank) > c.crashBankDeg * DEG && speed > c.crashWingSpeed) this.crash('wing')
+      else if (this.altitude < -c.crashSubmerge || (this.wet > 0.5 && speed < c.crashStopSpeed)) this.crash('impact')
+    }
+  }
+
+  private crash(why: CrashReason) {
+    this.crashed = true
+    this.crashReason = why
+  }
+
+  /** Semi-implicit Euler with the held force / torque plus the rope force at the mount. */
+  integrate(h: number, ropeForce: Vector3) {
+    const b = this.body
+    if (this.kinematic) {
+      // docking: converge on the (moving) dock target
+      const k = 1 - Math.exp(-this.dockRate * h)
+      this.dockPos.addScaledVector(this.dockVel, h)
+      b.prevPos.copy(b.pos)
+      b.pos.addScaledVector(b.vel, h)
+      b.pos.lerp(this.dockPos, k)
+      b.quat.slerp(this.dockQuat, k)
+      b.vel.lerp(this.dockVel, k)
+      b.angVel.multiplyScalar(1 - k)
+      this.updateAttach()
+      return
+    }
+    b.force.copy(this.force).add(ropeForce)
+    b.torque.copy(this.torque)
+    // rope torque about the CG at the mount
+    b.dirToWorld(this.mountOffset(_r), _r)
+    b.torque.add(_m.crossVectors(_r, ropeForce))
+    b.integrate(h)
+    this.updateAttach()
+  }
+}

@@ -12,6 +12,7 @@ export function HudUpdater() {
     a.t += delta
     a.frames++
     if (a.t >= 0.1) {
+      const flight = world.tow.glider.active ? world.tow.glider : world.tow.kite.active ? world.tow.kite : null
       useHud.getState().set({
         fps: Math.round(a.frames / a.t),
         simTime: world.time,
@@ -30,6 +31,15 @@ export function HudUpdater() {
         maxTension: config.rope.maxTension,
         kiteAltitude: Math.round(world.tow.kite.altitude * 10) / 10,
         kiteAirspeedKmh: Math.round(world.tow.kite.airspeed * 3.6),
+        gameState: world.game.state,
+        prompt: world.game.prompt,
+        lever: Math.round(world.game.lever * 100) / 100,
+        flying: flight !== null,
+        flightAlt: flight ? Math.round(flight.altitude * 10) / 10 : 0,
+        flightSpeedKmh: flight ? Math.round(flight.airspeed * 3.6) : 0,
+        vsi: flight ? Math.round((flight === world.tow.glider ? world.tow.glider.climb : world.tow.kite.vel.y) * 10) / 10 : 0,
+        stallWarn: world.tow.glider.active && world.tow.glider.stallWarn,
+        stalled: world.tow.glider.active && world.tow.glider.stalled,
       })
       a.t = 0
       a.frames = 0

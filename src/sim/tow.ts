@@ -1,11 +1,13 @@
 import { Vector3 } from 'three'
 import { config } from '../game/config'
 import type { RiderState } from './rider'
+import { Glider } from './glider'
 import { Rope } from './rope'
 import { TestKite } from './testKite'
+import type { TowedBody } from './towedBody'
 import type { TowBoat } from './towboat'
 
-export type TowMode = 'docked' | 'kite'
+export type TowMode = 'docked' | 'kite' | 'glider'
 
 /** the docked rope hangs between two points of the same rigid boat, so it never carries real load */
 const DOCKED_STAB_TENSION = 300
@@ -39,6 +41,9 @@ export class TowSystem {
   mode: TowMode = 'docked'
   readonly rope = new Rope()
   readonly kite = new TestKite()
+  readonly glider: Glider
+  /** whatever is on the rope end (null while docked) */
+  towed: TowedBody | null = null
   /** winch command from the keys: +1 pay out (Q), -1 reel in (E) */
   winchCmd = 0
   private prevWinchCmd = 0
@@ -47,6 +52,7 @@ export class TowSystem {
     private readonly boat: TowBoat,
     private readonly rider: RiderState,
   ) {
+    this.glider = new Glider(rider)
     this.reset()
   }
 
@@ -64,8 +70,10 @@ export class TowSystem {
 
   reset() {
     this.mode = 'docked'
+    this.towed = null
     this.rope.stabilityTension = DOCKED_STAB_TENSION
     this.kite.despawn()
+    this.glider.despawn()
     this.winchCmd = this.prevWinchCmd = 0
     this.initDocked()
   }
@@ -75,12 +83,41 @@ export class TowSystem {
     this.rope.init(this.dockedLength(), _a1.x, _a1.y, _a1.z, _b1.x, _b1.y, _b1.z)
   }
 
+  /**
+   * Launch: the glider has just been spawned at the rider. Keep the rope particles (the docked rope already
+   * spans winch -> mount), lengthen it to the current distance + slack so nothing snaps, and attach the glider.
+   */
+  attachGlider(slack: number) {
+    this.mode = 'glider'
+    this.towed = this.glider
+    this.kite.despawn()
+    this.rope.stabilityTension = config.rope.maxTension
+    this.boat.winchWorld(_a1)
+    const L = _a1.distanceTo(this.glider.attach) + slack
+    this.rope.setLength(L)
+    this.rope.targetLength = L
+    this.rope.winchSpeed = 0
+    this.rope.winchTension = 0
+    this.rope.lastForceA.set(0, 0, 0)
+    this.rope.lastForceB.set(0, 0, 0)
+    this.winchCmd = this.prevWinchCmd = 0
+  }
+
+  /** Back to the docked rope (landing / respawn). */
+  detachGlider() {
+    this.glider.despawn()
+    this.setMode('docked', 0)
+  }
+
   setMode(m: TowMode, t: number) {
     if (m === this.mode) return
     this.mode = m
-    this.rope.stabilityTension = m === 'kite' ? config.rope.maxTension : DOCKED_STAB_TENSION
+    this.towed = m === 'kite' ? this.kite : m === 'glider' ? this.glider : null
+    this.rope.stabilityTension = m === 'docked' ? DOCKED_STAB_TENSION : config.rope.maxTension
     const b = this.boat.body
-    if (m === 'kite') {
+    if (m === 'glider') {
+      // use attachGlider() for a launch
+    } else if (m === 'kite') {
       const L = config.rope.kiteLength
       this.boat.winchWorld(_a1)
       // directly behind the boat (local +Z), horizontal, slightly slack
@@ -102,7 +139,7 @@ export class TowSystem {
 
   /** Mouse wheel: change the target length by `dm` metres (+ = pay out). Locked while docked. */
   nudgeTarget(dm: number) {
-    if (this.mode !== 'kite') return
+    if (this.mode === 'docked') return
     const c = config.rope
     this.rope.targetLength = Math.min(c.maxLength, Math.max(c.minLength, this.rope.targetLength + dm))
   }
@@ -144,11 +181,22 @@ export class TowSystem {
       return
     }
 
-    // ---- kite mode: substep both bodies together with the rope
-    const kite = this.kite
+    // ---- kite / glider mode: substep both bodies together with the rope
+    const kite = this.towed!
     this.applyWinchKeys()
+    // pay-out brake (glider): the winch only lets rope out as fast as the glider pulls it, so paying out
+    // does not hand the glider a slack line (a slack glider sinks)
+    if (this.mode === 'glider') {
+      this.boat.winchWorld(_a1)
+      const slack = rope.L - _a1.distanceTo(kite.attach)
+      const lim = config.rope.paySlackLimit
+      const rc = config.rope
+      // the glider draws line off the drum: payout needs tension above payTensionMin and scales up to the full rate
+      const draw = Math.min(1, Math.max(0, (rope.winchTension - rc.payTensionMin) / Math.max(1, rc.payTensionFull - rc.payTensionMin)))
+      rope.payScale = Math.min(draw, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
+    } else rope.payScale = 1
     rope.updateWinch(dt)
-    kite.computeForces(t)
+    kite.computeForces(t, dt)
     _fb.copy(b.force)
     _tb.copy(b.torque)
     _p0.copy(b.pos)
@@ -156,7 +204,7 @@ export class TowSystem {
     const q0y = b.quat.y
     const q0z = b.quat.z
     const q0w = b.quat.w
-    kite.prevPos.copy(kite.pos)
+    kite.beginStep()
     rope.beginStep()
     // rope forces from the previous substep (lag of one substep)
     _fa.copy(rope.lastForceA)
@@ -169,7 +217,7 @@ export class TowSystem {
       b.integrate(h)
       kite.integrate(h, _fk)
       boat.winchWorld(_a1)
-      rope.substep(h, t + k * h, _a1.x, _a1.y, _a1.z, kite.pos.x, kite.pos.y, kite.pos.z)
+      rope.substep(h, t + k * h, _a1.x, _a1.y, _a1.z, kite.attach.x, kite.attach.y, kite.attach.z)
       _fa.copy(rope.lastForceA)
       _fk.copy(rope.lastForceB)
     }
@@ -178,6 +226,6 @@ export class TowSystem {
     b.prevPos.copy(_p0)
     b.prevQuat.set(q0x, q0y, q0z, q0w)
     this.rider.step(dt, boat)
-    kite.updateOrientation(dt)
+    kite.finishStep(dt)
   }
 }

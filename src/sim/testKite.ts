@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
+import type { TowedBody } from './towedBody'
 import { heightAt, waterVelocityAt } from './waves'
 
 const _wv = { x: 0, y: 0, z: 0 }
@@ -18,9 +19,11 @@ const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
  * depend on the rope (gravity, aero, water) are computed once per 60 Hz step and held; the tow system
  * integrates it at the rope substep rate. Orientation is purely kinematic (visual).
  */
-export class TestKite {
+export class TestKite implements TowedBody {
   active = false
   readonly pos = new Vector3()
+  /** the rope attaches at the kite centre */
+  readonly attach = this.pos
   readonly vel = new Vector3()
   readonly prevPos = new Vector3()
   readonly quat = new Quaternion()
@@ -62,8 +65,16 @@ export class TestKite {
     this.active = false
   }
 
+  beginStep() {
+    this.prevPos.copy(this.pos)
+  }
+
+  finishStep(dt: number) {
+    this.updateOrientation(dt)
+  }
+
   /** Gravity + aero + floating, held constant over the step. Writes `force`. */
-  computeForces(t: number) {
+  computeForces(t: number, _dt = 1 / 60) {
     const c = config.kite
     const g = config.sim.gravity
     const f = this.force

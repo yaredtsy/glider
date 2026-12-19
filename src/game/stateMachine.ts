@@ -1,0 +1,216 @@
+import { Vector3 } from 'three'
+import { config } from './config'
+import type { RiderState } from '../sim/rider'
+import type { TowBoat } from '../sim/towboat'
+import type { TowSystem } from '../sim/tow'
+
+export type GameStateName = 'RIDING' | 'LAUNCHING' | 'TOWED' | 'DOCKING' | 'CRASHED'
+
+/** Raw player intent for one sim step (written by game/controls.ts, or directly by tests). */
+export interface PlayerInput {
+  /** glider: W = +1 (nose up), S = -1 */
+  pitch: number
+  /** glider: D = +1 (right bank), A = -1 */
+  roll: number
+  /** boat throttle lever: ArrowUp = +1, ArrowDown = -1 (moves the lever, it stays where it is left) */
+  leverDir: number
+  /** boat steer: ArrowRight = +1 */
+  steer: number
+  /** winch: Q = +1 pay out, E = -1 reel in */
+  winch: number
+  /** Space edge (one step) */
+  action: boolean
+}
+
+export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, steer: 0, winch: 0, action: false })
+
+const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
+const approach = (cur: number, target: number, rate: number, dt: number) => {
+  const d = target - cur
+  const m = rate * dt
+  return Math.abs(d) <= m ? target : cur + Math.sign(d) * m
+}
+
+const _a = new Vector3()
+const _b = new Vector3()
+const _c = new Vector3()
+
+/**
+ * RIDING -> LAUNCHING -> TOWED -> (DOCKING -> RIDING) | CRASHED -> RIDING  (PLAN 4.6).
+ * Also owns the player-facing control state: the persistent throttle lever and the smoothed glider axes.
+ * Pure: no DOM, driven by `input`. Call `step` once per sim step BEFORE `tow.step`.
+ */
+export class GameFlow {
+  state: GameStateName = 'RIDING'
+  /** seconds in the current state */
+  stateTime = 0
+  /** increments on every state change (camera auto-switch) */
+  serial = 0
+  readonly input: PlayerInput = makePlayerInput()
+  /** boat throttle lever, -1..1 */
+  lever = 0
+  /** smoothed glider axes */
+  pitch = 0
+  roll = 0
+  canLaunch = false
+  dockAvailable = false
+  /** world position where the glider crashed (camera hold) */
+  readonly crashPos = new Vector3()
+
+  constructor(
+    private readonly boat: TowBoat,
+    private readonly rider: RiderState,
+    private readonly tow: TowSystem,
+  ) {}
+
+  reset() {
+    this.state = 'RIDING'
+    this.stateTime = 0
+    this.serial++
+    this.lever = 0
+    this.pitch = this.roll = 0
+    this.canLaunch = this.dockAvailable = false
+    const inp = this.input
+    inp.pitch = inp.roll = inp.leverDir = inp.steer = inp.winch = 0
+    inp.action = false
+  }
+
+  private enter(s: GameStateName) {
+    this.state = s
+    this.stateTime = 0
+    this.serial++
+  }
+
+  /** HUD prompt for the current state. */
+  get prompt(): string {
+    switch (this.state) {
+      case 'RIDING':
+        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (↑)'
+      case 'TOWED':
+        return this.dockAvailable ? 'SPACE — LAND ON BOAT' : ''
+      case 'CRASHED':
+        return 'WIPEOUT'
+      default:
+        return ''
+    }
+  }
+
+  get flying() {
+    return this.state === 'LAUNCHING' || this.state === 'TOWED'
+  }
+
+  step(dt: number, _t: number) {
+    const inp = this.input
+    const boat = this.boat
+    const rider = this.rider
+    const tow = this.tow
+    const glider = tow.glider
+    const c = config
+
+    // ---- boat hand controls (always)
+    this.lever = clamp(this.lever + inp.leverDir * c.controls.leverRate * dt, -1, 1)
+    boat.controls.throttle = this.lever
+    boat.controls.steer = clamp(inp.steer, -1, 1)
+
+    // ---- glider axes (smoothed)
+    const flying = this.flying
+    const pt = flying ? clamp(inp.pitch, -1, 1) : 0
+    const rt = flying ? clamp(inp.roll, -1, 1) : 0
+    this.pitch = approach(this.pitch, pt, c.controls.axisRate, dt)
+    this.roll = approach(this.roll, rt, c.controls.axisRate, dt)
+    glider.pitchCmd = this.pitch
+    glider.rollCmd = this.roll
+    glider.launching = this.state === 'LAUNCHING'
+    rider.leanCmd = this.roll
+    rider.rollCmd = this.roll
+    rider.pitchCmd = -this.pitch // + = trailing edge down; nose up needs the elevons up
+
+    // ---- rope winch (TOWED only)
+    tow.winchCmd = this.state === 'TOWED' ? clamp(inp.winch, -1, 1) : 0
+
+    this.stateTime += dt
+    this.canLaunch = this.state === 'RIDING' && boat.speed > c.game.launchSpeed
+    this.dockAvailable = false
+
+    switch (this.state) {
+      case 'RIDING': {
+        if (inp.action && this.canLaunch) this.launch()
+        break
+      }
+      case 'LAUNCHING': {
+        if (glider.crashed) this.crash()
+        else if (rider.fold >= 0.999 && this.stateTime > 0.3) this.enter('TOWED')
+        break
+      }
+      case 'TOWED': {
+        if (glider.crashed) {
+          this.crash()
+          break
+        }
+        // dock conditions: short rope, close to the plate, slow relative to it
+        const g = c.game
+        if (tow.rope.L <= g.dockMaxLength) {
+          glider.standingHips(boat, _a)
+          boat.body.pointVelocity(_a, _b)
+          _c.copy(glider.body.vel).sub(_b)
+          this.dockAvailable = glider.body.pos.distanceTo(_a) <= g.dockDistance && _c.length() < g.dockRelSpeed
+        }
+        if (this.dockAvailable && inp.action) {
+          rider.foldTarget = 0
+          rider.poseTarget = 0
+          glider.kinematic = true
+          this.updateDockTarget()
+          this.enter('DOCKING')
+        }
+        break
+      }
+      case 'DOCKING': {
+        this.updateDockTarget()
+        if (this.stateTime >= c.game.dockTime) {
+          tow.detachGlider()
+          this.enter('RIDING')
+        }
+        break
+      }
+      case 'CRASHED': {
+        if (this.stateTime >= c.game.respawnDelay) this.respawn()
+        break
+      }
+    }
+  }
+
+  private updateDockTarget() {
+    const glider = this.tow.glider
+    const bb = this.boat.body
+    glider.standingHips(this.boat, glider.dockPos)
+    glider.hipsToCg(_a).applyQuaternion(bb.quat)
+    glider.dockPos.add(_a)
+    this.boat.body.pointVelocity(glider.dockPos, glider.dockVel)
+    glider.dockQuat.copy(bb.quat)
+  }
+
+  private launch() {
+    const tow = this.tow
+    this.rider.foldTarget = 1
+    this.rider.poseTarget = 1
+    tow.glider.spawn(this.boat)
+    tow.attachGlider(config.game.launchSlack)
+    tow.rope.targetLength = Math.max(tow.rope.L, config.game.launchRope)
+    this.enter('LAUNCHING')
+  }
+
+  private crash() {
+    this.crashPos.copy(this.tow.glider.body.pos)
+    this.pitch = this.roll = 0
+    this.enter('CRASHED')
+  }
+
+  /** Back on the boat: boat state is kept, only the lever is reset. */
+  private respawn() {
+    this.tow.detachGlider()
+    this.rider.reset()
+    this.lever = config.game.respawnLever
+    this.pitch = this.roll = 0
+    this.enter('RIDING')
+  }
+}

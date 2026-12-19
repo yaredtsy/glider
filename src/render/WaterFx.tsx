@@ -15,6 +15,7 @@ import {
   Vector3,
 } from 'three'
 import { loop } from '../game/loop'
+import { fx } from './fx'
 import { world } from '../sim/world'
 import { heightAt } from '../sim/waves'
 
@@ -68,7 +69,7 @@ void main() {
 `
 
 // ---------------------------------------------------------------- spray (soft round billboards)
-const SPRAY_N = 220
+const SPRAY_N = 480
 
 const sprayVert = /* glsl */ `
 attribute float aSize;
@@ -198,6 +199,8 @@ export function WaterFx() {
       vz: new Float32Array(SPRAY_N),
       page: new Float32Array(SPRAY_N).fill(10),
       plife: new Float32Array(SPRAY_N).fill(1),
+      pscale: new Float32Array(SPRAY_N).fill(1),
+      glideAcc: 0,
       shead: 0,
       sprayAcc: 0,
     }),
@@ -344,6 +347,49 @@ export function WaterFx() {
       st.vz[i] = body.vel.z * 0.6 + _v.z
       st.page[i] = 0
       st.plife[i] = 0.6 + Math.random() * 0.4
+      st.pscale[i] = 1
+    }
+    // ---- glider skimming the water: a thin sheet of spray behind the body
+    const gd = world.tow.glider
+    if (gd.active && gd.wet > 0.05 && !gd.crashed) {
+      st.glideAcc += gd.wet * Math.min(1, gd.airspeed / 14) * 70 * delta
+      while (st.glideAcc >= 1) {
+        st.glideAcc -= 1
+        const i = st.shead
+        st.shead = (st.shead + 1) % SPRAY_N
+        const side = Math.random() < 0.5 ? -1 : 1
+        st.px[i] = gd.body.pos.x + side * (0.1 + Math.random() * 0.5)
+        st.py[i] = heightAt(gd.body.pos.x, gd.body.pos.z, t) + 0.05
+        st.pz[i] = gd.body.pos.z + Math.random() * 0.6
+        st.vx[i] = gd.body.vel.x * 0.35 + side * (1 + Math.random() * 2)
+        st.vy[i] = 1 + Math.random() * 2
+        st.vz[i] = gd.body.vel.z * 0.35
+        st.page[i] = 0
+        st.plife[i] = 0.4 + Math.random() * 0.4
+        st.pscale[i] = 0.8
+      }
+    }
+    // ---- one-shot crash splash
+    if (fx.burstCount > 0) {
+      const n = fx.burstCount
+      fx.burstCount = 0
+      const wy = heightAt(fx.x, fx.z, t)
+      for (let k = 0; k < n; k++) {
+        const i = st.shead
+        st.shead = (st.shead + 1) % SPRAY_N
+        const ang = Math.random() * Math.PI * 2
+        const r = Math.random()
+        const sp = 2 + r * 7
+        st.px[i] = fx.x + Math.cos(ang) * 0.3
+        st.py[i] = wy + 0.1
+        st.pz[i] = fx.z + Math.sin(ang) * 0.3
+        st.vx[i] = fx.vx * 0.3 + Math.cos(ang) * sp
+        st.vy[i] = 3 + Math.random() * 8 * (1 - 0.4 * r)
+        st.vz[i] = fx.vz * 0.3 + Math.sin(ang) * sp
+        st.page[i] = 0
+        st.plife[i] = 0.8 + Math.random() * 1.2
+        st.pscale[i] = 2.4
+      }
     }
     const SP = spray.pos.array as Float32Array
     const SS = spray.size.array as Float32Array
@@ -365,7 +411,7 @@ export function WaterFx() {
       SP[i * 3] = st.px[i]
       SP[i * 3 + 1] = st.py[i]
       SP[i * 3 + 2] = st.pz[i]
-      SS[i] = 0.12 + 0.55 * Math.sqrt(u) // grows
+      SS[i] = (0.12 + 0.55 * Math.sqrt(u)) * st.pscale[i] // grows
       SA[i] = 0.5 * (1 - u) * (1 - u) * Math.min(1, u * 12) // fades, soft pop-in
     }
     spray.pos.needsUpdate = true

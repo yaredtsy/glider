@@ -1,20 +1,24 @@
 import { input } from './input'
-import type { TowBoat } from '../sim/towboat'
-import type { TowSystem } from '../sim/tow'
+import type { PlayerInput } from './stateMachine'
 
 /**
- * Single place that maps input devices to tow-boat hand controls.
- * Phase 5 can remap this (e.g. while flying) without touching the sim.
- * throttle: W / ArrowUp = +1, S / ArrowDown = -1 (reverse/brake). steer: D / ArrowRight = +1 (right).
+ * THE single place that maps input devices to game intent (user-specified, PLAN 4.7).
+ *
+ *   Glider      W / S   pitch up / down          A / D   lean + turn left / right
+ *   Tow boat    Up / Down  move the throttle lever (it stays where it is left; below 0 is reverse)
+ *               Left / Right  steer
+ *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
+ *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)
+ *   C camera · R reset · P pause · ` debug panel
+ *
+ * The mouse is only for camera look (right-drag orbit). The game state machine smooths the axes and
+ * integrates the throttle lever; this just reads raw keys.
  */
-export function applyBoatControls(boat: TowBoat) {
-  const thr = input.axis('KeyW', 'KeyS') + input.axis('ArrowUp', 'ArrowDown')
-  const str = input.axis('KeyD', 'KeyA') + input.axis('ArrowRight', 'ArrowLeft')
-  boat.controls.throttle = Math.max(-1, Math.min(1, thr))
-  boat.controls.steer = Math.max(-1, Math.min(1, str))
-}
-
-/** Q = pay out, E = reel in (held). The mouse wheel is handled per frame in SimRunner. */
-export function applyTowControls(tow: TowSystem) {
-  tow.winchCmd = input.axis('KeyQ', 'KeyE')
+export function readPlayerInput(out: PlayerInput) {
+  out.pitch = input.axis('KeyW', 'KeyS')
+  out.roll = input.axis('KeyD', 'KeyA')
+  out.leverDir = input.axis('ArrowUp', 'ArrowDown')
+  out.steer = input.axis('ArrowRight', 'ArrowLeft')
+  out.winch = input.axis('KeyQ', 'KeyE')
+  out.action = input.wasPressed('Space')
 }

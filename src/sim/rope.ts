@@ -46,6 +46,8 @@ export class Rope {
   L = 25
   targetLength = 25
   reelState: ReelState = 'HOLD'
+  /** 0..1 scale on the pay-out rate (the tow system brakes the winch when too much slack has built up) */
+  payScale = 1
   /** signed winch speed (m/s, + = paying out) */
   winchSpeed = 0
   /** low-passed tension at the winch (N) used by the power limit */
@@ -161,7 +163,7 @@ export class Rope {
     const dir = Math.sign(dL)
     let vTarget = 0
     if (Math.abs(dL) > 1e-4) {
-      const rate = dL > 0 ? c.maxPayRate : Math.min(c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
+      const rate = dL > 0 ? c.maxPayRate * this.payScale : Math.min(c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
       vTarget = dir * Math.min(rate, Math.sqrt(2 * c.winchAccel * Math.abs(dL)))
     }
     const dv = vTarget - this.winchSpeed

@@ -141,20 +141,24 @@ Keep `prevPos` and `prevQuat` for render interpolation.
   crack-the-whip speed gain on the outside of a turn. A slack rope sags into the water.
 
 ### 4.6 Game states
+The **rider is the kite**: the person, wearing the wings, is the body flying on the rope.
+
 | State | Player controls | Physics |
 |---|---|---|
-| RIDING | boat (WASD) | glider body pinned to the boat plate. Rope reeled in. Wings folded as a backpack |
-| LAUNCHING (0.7 s) | boat + glider | Space at boat speed > 11 m/s: jump impulse (+4.5 m/s up), wings unfold 0→1, rope live with L = 8 m |
-| TOWED | boat + glider + winch | full sim |
-| FREE (later) | glider | rope released (F) or snapped |
-| CRASHED | none | splash, then respawn on the boat |
+| RIDING | boat (arrows) | the rider is pinned to the boat plate; the rope is docked (winch → mount); the wings are packed |
+| LAUNCHING (~1.1 s) | boat + glider | Space at boat speed > 11 m/s: jump impulse (+4.5 m/s up), wings unfold 0→1, pose → prone, rope live at L ≈ 8 m |
+| TOWED | boat + glider + winch | full sim; the rope ends at the glider's top cable mount |
+| DOCKING | — | rope reeled to its minimum with the glider near the plate, then Space lands on the plate → RIDING |
+| FREE (Phase 6) | glider | rope released (F) or snapped |
+| CRASHED | none | splash, then respawn on the boat after ~2 s |
 
-### 4.7 Controls (defaults)
-- **Tow boat (always, via the hand controls): W/S** throttle (hold), **A/D** steer.
-- **Glider:** mouse (pointer lock), Y = pitch, X = lean/legs. Arrow keys work too.
-- **Rope:** mouse wheel or **Q/E** (out/in).
-- **Space** jump and deploy · **F** release rope (later) · **C** camera mode · **R** reset.
-- Gamepad later: left stick = boat, right stick = glider, triggers = rope.
+### 4.7 Controls (user-specified, fixed)
+- **Glider: W/S** pitch up/down, **A/D** lean/turn left/right (the leg swing + empennage elevons).
+- **Tow boat (always): arrow keys.** ↑/↓ adjust a **throttle lever that stays set** (cruise), so you can fly two-handed. ←/→ steer (hold).
+- **Rope: Q** pay out (let rope out) / **E** reel in; the mouse wheel does the same.
+- **Space** jump + deploy (on the boat), or dock (when reeled in next to the plate) · **C** camera · **R** reset · **P** pause · **`** debug panel · **F** release rope (Phase 6).
+- The mouse is only for looking around (right-drag orbits the camera).
+- Gamepad (Phase 6): left stick = glider, right stick = boat, triggers = rope.
 
 ### 4.8 Visual direction (placeholders) — revised after the Phase 3 review
 References are in `docs/refs/`: 01–04 are the user's sketches, 05–06 are the wing and armor mood images.

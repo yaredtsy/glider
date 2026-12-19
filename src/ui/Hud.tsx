@@ -84,9 +84,7 @@ function Towline() {
   const reel = useHud((s) => s.reelState)
   const tension = useHud((s) => s.tension)
   const maxT = useHud((s) => s.maxTension)
-  const alt = useHud((s) => s.kiteAltitude)
-  const spd = useHud((s) => s.kiteAirspeedKmh)
-  const kite = mode === 'kite'
+  const kite = mode !== 'docked'
   const f = tension / maxT
   const warn = f > 0.85
   const reelColor = reel === 'OUT' ? '#33d6ff' : reel === 'IN' ? '#ffb347' : '#5d7a8e'
@@ -94,7 +92,7 @@ function Towline() {
     <div style={{ ...base, ...panel, top: 14, right: 14, padding: '10px 16px 12px', minWidth: 214, display: 'grid', gap: 7 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <div style={label}>Towline</div>
-        <div style={{ ...label, color: kite ? '#ffb347' : '#5d7a8e' }}>{kite ? 'Kite test' : 'Docked'}</div>
+        <div style={{ ...label, color: kite ? '#ffb347' : '#5d7a8e' }}>{mode === 'glider' ? 'Flight' : mode === 'kite' ? 'Kite test' : 'Docked'}</div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <div style={{ fontSize: 26, fontWeight: 600, lineHeight: 1 }}>
@@ -113,16 +111,100 @@ function Towline() {
         <TensionBar value={tension} max={maxT} />
         {warn && <div style={{ ...label, color: '#ff5a4a', marginTop: 5, letterSpacing: '.2em' }}>Overload</div>}
       </div>
-      {kite && (
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-          <div>
-            <div style={label}>Altitude</div>
-            <div style={{ fontSize: 18, fontWeight: 600 }}>{alt.toFixed(1)} <span style={{ fontSize: 12, color: '#7fa6c0', fontWeight: 400 }}>m</span></div>
+    </div>
+  )
+}
+
+/** Variometer: a centered vertical bar, climb up (green), sink down (orange), +-8 m/s full scale. */
+function Vario({ value }: { value: number }) {
+  const f = Math.max(-1, Math.min(1, value / 8))
+  return (
+    <div style={{ position: 'relative', width: 10, height: 74, borderRadius: 5, background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: f > 0 ? `${50 - f * 50}%` : '50%',
+          height: `${Math.abs(f) * 50}%`,
+          background: f > 0 ? '#6bf0a8' : '#ffb347',
+        }}
+      />
+      <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'rgba(255,255,255,.55)' }} />
+    </div>
+  )
+}
+
+function Flight() {
+  const flying = useHud((s) => s.flying)
+  const alt = useHud((s) => s.flightAlt)
+  const spd = useHud((s) => s.flightSpeedKmh)
+  const vsi = useHud((s) => s.vsi)
+  const warn = useHud((s) => s.stallWarn)
+  const stalled = useHud((s) => s.stalled)
+  if (!flying) return null
+  const big: CSSProperties = { fontSize: 26, fontWeight: 600, lineHeight: 1 }
+  const unit: CSSProperties = { fontSize: 12, color: '#7fa6c0', fontWeight: 400 }
+  return (
+    <div style={{ ...base, ...panel, top: 14, left: '50%', transform: 'translateX(-50%)', marginTop: 56, padding: '10px 18px', display: 'flex', gap: 20, alignItems: 'center' }}>
+      <div>
+        <div style={label}>Altitude</div>
+        <div style={big}>
+          {alt.toFixed(1)} <span style={unit}>m</span>
+        </div>
+      </div>
+      <div>
+        <div style={label}>Airspeed</div>
+        <div style={big}>
+          {spd} <span style={unit}>km/h</span>
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Vario value={vsi} />
+        <div>
+          <div style={label}>Vario</div>
+          <div style={{ ...big, fontSize: 20, color: vsi >= 0 ? '#6bf0a8' : '#ffb347' }}>
+            {vsi >= 0 ? '+' : ''}
+            {vsi.toFixed(1)} <span style={unit}>m/s</span>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={label}>Airspeed</div>
-            <div style={{ fontSize: 18, fontWeight: 600 }}>{spd} <span style={{ fontSize: 12, color: '#7fa6c0', fontWeight: 400 }}>km/h</span></div>
-          </div>
+        </div>
+      </div>
+      <div
+        style={{
+          ...label,
+          padding: '6px 12px',
+          borderRadius: 999,
+          border: `1px solid ${stalled ? 'rgba(255,90,74,.9)' : warn ? 'rgba(255,179,71,.9)' : 'rgba(255,255,255,.12)'}`,
+          color: stalled ? '#ff5a4a' : warn ? '#ffb347' : '#5d7a8e',
+          background: stalled ? 'rgba(255,90,74,.16)' : 'transparent',
+        }}
+      >
+        {stalled ? 'Stall' : warn ? 'Stall warning' : 'Stall'}
+      </div>
+    </div>
+  )
+}
+
+/** State banner + the context prompt, top centre. */
+function Banner() {
+  const state = useHud((s) => s.gameState)
+  const prompt = useHud((s) => s.prompt)
+  const crashed = state === 'CRASHED'
+  const text = crashed ? 'WIPEOUT' : prompt
+  return (
+    <div style={{ ...base, top: 14, left: '50%', transform: 'translateX(-50%)', textAlign: 'center', textShadow: '0 2px 10px rgba(0,0,0,.55)' }}>
+      <div style={{ ...label, fontSize: 11, color: '#bcd9ea', opacity: 0.8 }}>{state}</div>
+      {text && (
+        <div
+          style={{
+            marginTop: 4,
+            fontSize: crashed ? 46 : 26,
+            fontWeight: 700,
+            letterSpacing: crashed ? '.18em' : '.12em',
+            color: crashed ? '#ff5a4a' : '#ffffff',
+          }}
+        >
+          {text}
         </div>
       )}
     </div>
@@ -135,7 +217,7 @@ export function Hud() {
   const sea = useHud((s) => s.seaState)
   const paused = useHud((s) => s.paused)
   const kmh = useHud((s) => s.speedKmh)
-  const throttle = useHud((s) => s.throttle)
+  const lever = useHud((s) => s.lever)
   const steer = useHud((s) => s.steer)
   const planing = useHud((s) => s.planing)
   const wingFold = useHud((s) => s.wingFold)
@@ -154,8 +236,8 @@ export function Hud() {
         </div>
         <div style={{ display: 'grid', gap: 9 }}>
           <div>
-            <div style={{ ...label, marginBottom: 4 }}>Throttle</div>
-            <Bar value={throttle} />
+            <div style={{ ...label, marginBottom: 4 }}>Throttle lever</div>
+            <Bar value={lever} />
           </div>
           <div>
             <div style={{ ...label, marginBottom: 4 }}>Steer</div>
@@ -189,10 +271,12 @@ export function Hud() {
         </div>
       </div>
 
+      <Banner />
+      <Flight />
       <Towline />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S throttle · A/D steer · K kite test · Q/E or wheel winch (out/in) · G wings · H pose · C camera · R reset · P pause · ` debug
+        W/S pitch · A/D turn · ↑↓ boat throttle · ←→ boat steer · Q/E rope out/in · Space launch/land · C camera · R reset
       </div>
     </>
   )

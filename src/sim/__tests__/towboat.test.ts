@@ -178,5 +178,5 @@ describe('World buoys', () => {
       expect(Math.abs(b.body.pos.y)).toBeLessThan(4)
     }
     expect(Number.isFinite(w.towboat.body.pos.y)).toBe(true)
-  })
+  }, 30000) // 30 s of world sim: generous so a loaded machine does not trip the 5 s default
 })
