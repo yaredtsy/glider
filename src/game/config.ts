@@ -277,10 +277,10 @@ export const config = {
       trimDeg: 8,
       /** W / S command the angle of attack: neutral = trimDeg, full W = maxAlphaDeg (just under the stall), full S = minAlphaDeg */
       maxAlphaDeg: 14.4,
-      minAlphaDeg: 0,
+      minAlphaDeg: -1,
       /** flight-path feedback on the commanded alpha (phugoid damping): alpha target -= pathDamp * path angle */
       pathDamp: 0.35,
-      pitchStiff: 8,
+      pitchStiff: 14,
       /** extra auto-level of the pitch attitude toward 0 when there is no input (N m/rad) */
       pitchLevel: 0,
       /** roll: control (N m per Pa), auto-level spring (N m per Pa per rad of bank), dihedral (per rad of sideslip) */
@@ -291,7 +291,7 @@ export const config = {
       yawStiff: 1.2,
       yawCoord: 0.15,
       /** angular damping per m/s of airspeed (N m s/rad per m/s), pitch / yaw / roll */
-      pitchDamp: 20,
+      pitchDamp: 28,
       yawDamp: 6,
       rollDamp: 3.5,
       /** angular damping that does not depend on airspeed (N m s/rad), pitch / yaw / roll */
@@ -376,18 +376,21 @@ export const config = {
     warnFrac: 0.85,
     minLength: 3,
     maxLength: 140,
-    maxPayRate: 8,
-    maxReelRate: 8,
+    maxPayRate: 10,
+    maxReelRate: 10,
     /** winch power (W): reel rate = min(maxReelRate, power / tension) */
-    winchPower: 4000,
+    winchPower: 10000,
     /** winch speed change limit (m/s^2) */
-    winchAccel: 20,
+    winchAccel: 40,
     /** extra rope length beyond the winch -> mount distance while docked (m) */
     dockedSlack: 0.3,
     /** glider tow: pay-out slows to a stop as slack builds up past half of this, and stops at this much (m) */
-    paySlackLimit: 1.2,
+    paySlackLimit: 3,
     /** pay-out speed cap with the glider on the line (m/s) */
-    gliderPayRate: 3.5,
+    gliderPayRate: 9,
+    /** while the glider is above payFloorAlt (m) the pay-out never drops below this speed (m/s), even on a slack-ish line */
+    payFloorRate: 7,
+    payFloorAlt: 5,
     /** glider pay-out is drawn by the glider: it starts above payTensionMin (N) and reaches the full rate at payTensionFull */
     payTensionMin: 100,
     payTensionFull: 250,
@@ -419,7 +422,7 @@ export const config = {
   },
   controls: {
     /** glider pitch / roll axis smoothing (full range per second) */
-    axisRate: 4,
+    axisRate: 12,
     /** boat throttle lever speed (full range per second) */
     leverRate: 0.6,
   },

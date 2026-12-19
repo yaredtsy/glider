@@ -239,7 +239,10 @@ export class TowSystem {
       const lim = config.rope.paySlackLimit
       const rc = config.rope
       // the glider draws line off the drum: payout needs tension above payTensionMin and scales up to the full rate
-      const draw = Math.min(1, Math.max(0, (rope.winchTension - rc.payTensionMin) / Math.max(1, rc.payTensionFull - rc.payTensionMin)))
+      const pull = Math.min(1, Math.max(0, (rope.winchTension - rc.payTensionMin) / Math.max(1, rc.payTensionFull - rc.payTensionMin)))
+      // ...but while the glider is up, the drum never pays out slower than the floor rate (a responsive Q)
+      const altF = Math.min(1, Math.max(0, (this.glider.altitude - rc.payFloorAlt) / 2))
+      const draw = Math.max(pull, (rc.payFloorRate / rc.gliderPayRate) * altF)
       rope.payScale = Math.min(draw, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
       rope.updateWinch(dt)
       // constant-tension winch: if the line goes slack (glider swung inside a turn or surged forward), reel the
@@ -247,7 +250,7 @@ export class TowSystem {
       // payout above lets the line back out to the player's chosen length.
       // not while the player pays out (Q), nor when low or sinking fast (never yank a diving glider out of a crash)
       const g = this.glider
-      if (this.winchCmd > 0) this.payHold = rc.takeUpHold
+      if (this.winchCmd !== 0) this.payHold = rc.takeUpHold
       else this.payHold = Math.max(0, this.payHold - dt)
       const takeOk = this.payHold <= 0 && g.altitude > 3 && g.body.vel.y > -rc.takeUpMaxSink
       if (takeOk && slack > rc.takeUpStart && rope.L > rc.minLength + 1) {

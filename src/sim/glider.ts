@@ -291,10 +291,12 @@ export class Glider implements TowedBody {
     }
     // tow damper: while the line is tight, the glider's velocity relative to the boat along the rope is damped,
     // which kills the surge (moves forward, goes slack, gets snatched) cycle
+    // the dampers only kill unwanted oscillation: they fade out while the pilot dives (S): a commanded descent is not oscillation
+    const damperGain = 1 - smooth01((-this.pitchCmd - 0.1) / 0.5)
     if (this.ropeTaut > 0 && (tw.towDamp > 0 || tw.towCloseDamp > 0 || tw.towSwingDamp > 0)) {
       // (minus the rate the winch is paying line out: that motion is wanted)
       const rv = -this.ropeLenRate + (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ
-      const k = this.ropeTaut * (tw.towDamp + (rv < 0 ? tw.towCloseDamp * smooth01((this.altitude - 8) / 6) : 0)) * b.mass * rv
+      const k = this.ropeTaut * (tw.towDamp + (rv < 0 ? tw.towCloseDamp * damperGain * smooth01((this.altitude - 8) / 6) : 0)) * b.mass * rv
       F.x -= k * this.ropeDirX
       F.y -= k * this.ropeDirY
       F.z -= k * this.ropeDirZ
@@ -310,7 +312,7 @@ export class Glider implements TowedBody {
       // short line, whose whole swing happens within a metre or two of the surface)
       const fadeLo = Math.min(2, 0.1 * this.ropeDist)
       const fadeW = Math.min(4, 0.3 * this.ropeDist)
-      const kp = this.ropeTaut * tw.towSwingDamp * smooth01((this.altitude - fadeLo) / fadeW) * b.mass * pv
+      const kp = this.ropeTaut * tw.towSwingDamp * damperGain * smooth01((this.altitude - fadeLo) / fadeW) * b.mass * pv
       F.x -= kp * ux
       F.y -= kp * uy
       F.z -= kp * uz
