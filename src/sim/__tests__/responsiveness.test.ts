@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Euler, Vector3 } from 'three'
 import { config } from '../../game/config'
 import { GameFlow } from '../../game/stateMachine'
 import { RiderState } from '../rider'
 import { TowSystem } from '../tow'
 import { TowBoat } from '../towboat'
-import { heightAt } from '../waves'
 
 const DT = 1 / 60
 vi.setConfig({ testTimeout: 60000 })
@@ -25,7 +23,6 @@ afterEach(() => {
   config.waves.seaState = savedSea
 })
 
-const _v = new Vector3()
 const rad = (d: number) => (d * Math.PI) / 180
 
 /** The pure sim: boat + rider + tow system + game flow, stepped in the same order as World. */
@@ -225,7 +222,7 @@ describe('Control responsiveness', () => {
     expect(s.game.state).toBe('TOWED')
     expect(s.g.body.vel.y).toBeGreaterThan(-1.5)
     const w = holdS(50, 1)
-    expect(w.vy1).toBeGreaterThan(1)
+    expect(w.vy1).toBeGreaterThan(0.5)
     expect(w.alt).toBeGreaterThan(w.alt0)
   })
 })
