@@ -109,7 +109,7 @@ Keep `prevPos` and `prevQuat` for render interpolation.
 - Target top speed is about 24 m/s (86 km/h). Acceleration should feel punchy.
 
 ### 4.4 Glider + rider (one body)
-- Mass 95 kg. Span 2.4 m open. Effective wing area S = 3.2 m² × fold factor × `liftBoost`
+- Mass 95 kg. Span ~2.7 m open (angel-jet wing, see §4.8). Effective wing area S = 3.2 m² × fold factor × `liftBoost`
   (arcade cheat, default 1.0).
 - Air-relative velocity → angle of attack α and sideslip β in the body frame.
 - CL = CLα·α up to the stall (about 16°), then a soft falloff. CD = CD0 + k·CL² + stall drag.
@@ -156,20 +156,33 @@ Keep `prevPos` and `prevQuat` for render interpolation.
 - **Space** jump and deploy · **F** release rope (later) · **C** camera mode · **R** reset.
 - Gamepad later: left stick = boat, right stick = glider, triggers = rope.
 
-### 4.8 Visual direction (placeholders)
-Look: dark gunmetal glider with sharp, faceted F-35-style panels and cyan emissive leading
-edges, red joint dots and grips (as in the sketches). Red tow boat. Bright ocean with fog and
-sun glare.
-- Glider: a central spine plate (the rider hangs prone under it in a harness). Per side, three
-  thin beveled panels (inner trapezoid → mid → tip triangle) joined by "gap joints" (red
-  cylinders). **Bird fold:** the inner panel rotates up at the shoulder, then the mid and tip
-  panels rotate down, so the tips point down along the body (the folded rear view in the
-  sketch). One `fold` value from 0 to 1 drives every joint angle, with a slight stagger
-  between joints. V-tail fins at the feet. Two control sticks forward with red grips. A red top
-  cable mount above the shoulders.
-- Rider: capsules and spheres. Stands on the rear plate while riding. In flight they are prone
-  and the legs swing sideways with lean input (the airbender look), with the tail fins following.
-- Tow boat: unmanned rounded red pod hull (no seat, no handlebars), dark rear standing plate, winch dome with the cable exit, small water-jet nozzle at the stern.
+### 4.8 Visual direction (placeholders) — revised after the Phase 3 review
+References are in `docs/refs/`: 01–04 are the user's sketches, 05–06 are the wing and armor mood images.
+
+**Wings: sci-fi mechanical angel wings that open into a jet wing.**
+- Per side there is a mechanical "bone" arm with three segments: humerus, forearm and hand. The elbow and wrist are gap joints with glowing joint rings.
+- Overlapping blade-shaped "feather" plates hang off the arm: short coverts on the humerus, secondaries on the forearm, and long primaries on the hand. Each plate is thin, beveled, faceted and sharp-tipped.
+- The plates are white or silver armor over gunmetal bones. A cyan energy glow sits on the plate undersides and in the gaps between plates (ref 05).
+- **Packed (fold 0), the angel tuck:**
+  - The humerus rises from the shoulder blades up and out, so the wing tops sit above the head.
+  - The forearm and hand fold down behind the back.
+  - The feathers close like a fan and hang toward the knees (refs 05 and 06).
+- **Open (fold 1), the jet wing:**
+  - The arm sweeps out sideways and the feathers fan out and overlap.
+  - Together they make one continuous, sharp, swept jet-wing planform: a straight leading edge and a serrated, stealth-style trailing edge.
+  - The span is about 2.7 m.
+- **Transition:** the wings first spread upward in an "angel display", then rotate down and back into the flight plane. The feathers ripple open from the root to the tip.
+
+**Tail: an empennage on both legs (Toothless tail-fin / airbender style).**
+- Each ankle carries a small swept stabilizer of two or three plates, about 0.45 m span, angled outward with a little anhedral. It has a hinged trailing flap and a small canted vertical fin plate.
+- When packed, the plates fold flat along the calves. They fan open with the wings.
+- Leg lean swings the legs and their fins. The flaps deflect with pitch and roll input (elevon mixing).
+
+**Rider:** a white armored suit over a dark undersuit (ref 06), a white helmet with a dark visor, and cyan accent lights.
+
+**Kept from the sketches:** red grips, a red top cable mount above the head on the spine, control sticks, and the harness.
+
+**Tow boat:** an unmanned rounded red pod hull with no seat and no handlebars, a dark rear standing plate, a winch dome with the cable exit, and a small water-jet nozzle at the stern.
 
 ## 5. Phases (each one is built, verified, and shown to the user before the next starts)
 

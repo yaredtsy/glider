@@ -1,20 +1,20 @@
+import { Euler, Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
 
-/** Joint angles in radians. Hinge axes are chordwise (along the glider's longitudinal axis). */
+/** Joint rotations of one (right) wing. Bone axis +X, feather plane XZ, normal +Y. */
 export interface WingPose {
-  /** spine -> inner panel hinge, + = wing tip up (glider frame) */
-  shoulder: number
-  /** inner -> mid hinge, relative to the inner panel */
-  mid: number
-  /** mid -> tip hinge, relative to the mid panel */
-  tip: number
-  /** in-plane sweep-back angles (about each panel's normal), same joints */
-  shoulderSweep: number
-  midSweep: number
-  tipSweep: number
+  /** glider frame -> humerus frame */
+  shoulder: Quaternion
+  /** humerus frame -> forearm frame */
+  elbow: Quaternion
+  /** forearm frame -> hand frame */
+  wrist: Quaternion
 }
 
-export const makeWingPose = (): WingPose => ({ shoulder: 0, mid: 0, tip: 0, shoulderSweep: 0, midSweep: 0, tipSweep: 0 })
+export const makeWingPose = (): WingPose => ({ shoulder: new Quaternion(), elbow: new Quaternion(), wrist: new Quaternion() })
+
+type Key = typeof config.glider.keyPacked
+export type JointName = 'shoulder' | 'elbow' | 'wrist'
 
 const DEG = Math.PI / 180
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
@@ -23,56 +23,107 @@ const smooth = (x: number) => {
   return t * t * (3 - 2 * t)
 }
 
-/** Eased joint progress for a staggered joint: smoothstep plus a short overshoot bump near full open (snap-lock). */
-function ease(fold: number, delay: number, window: number, overshoot: number): number {
-  const t = clamp01((fold - delay) / window)
-  return smooth(t) + overshoot * Math.sin(Math.PI * clamp01((t - 0.75) / 0.25))
+const _e = new Euler()
+const _qa = new Quaternion()
+const _qb = new Quaternion()
+const _qc = new Quaternion()
+const _n = new Vector3()
+
+/** Keyframe joint rotation (Euler XYZ degrees from config) into `out`. */
+export function keyQuat(k: Key, joint: JointName, out: Quaternion): Quaternion {
+  const kk = k as unknown as Record<string, number>
+  _e.set(kk[joint + 'X'] * DEG, kk[joint + 'Y'] * DEG, kk[joint + 'Z'] * DEG, 'XYZ')
+  return out.setFromEuler(_e)
 }
 
 /**
- * Map fold (0 = packed, 1 = open) to the per-side joint angles. The shoulder leads, the mid and tip joints
- * follow with delays. Endpoints are exactly the closed / open angles from `config.glider.fold`.
+ * Piecewise keyframe parameter: x in 0..1 travels packed -> display -> open. Each segment is eased, so the wing
+ * pauses briefly at DISPLAY. Returns the slerp parameter within the current segment and which segment (0 or 1).
+ * In the last segment the parameter overshoots slightly before settling at exactly 1 (snap-lock).
+ */
+const _seg = { seg: 0, s: 0 }
+function segmentInto(x: number, displayFold: number, overshoot: number) {
+  if (x <= displayFold) {
+    _seg.seg = 0
+    _seg.s = smooth(x / displayFold)
+  } else {
+    const t = clamp01((x - displayFold) / (1 - displayFold))
+    _seg.seg = 1
+    _seg.s = smooth(t) + overshoot * Math.sin(Math.PI * clamp01((t - 0.75) / 0.25))
+  }
+  return _seg
+}
+
+function jointQuat(joint: JointName, fold: number, delay: number, window: number, out: Quaternion) {
+  const f = config.glider.fold
+  const x = clamp01((fold - delay) / window)
+  const { seg, s } = segmentInto(x, f.displayFold, f.overshoot)
+  const g = config.glider
+  if (seg === 0) {
+    keyQuat(g.keyPacked, joint, _qa)
+    keyQuat(g.keyDisplay, joint, _qb)
+  } else {
+    keyQuat(g.keyDisplay, joint, _qa)
+    keyQuat(g.keyOpen, joint, _qb)
+  }
+  return out.slerpQuaternions(_qa, _qb, s)
+}
+
+/**
+ * Map fold (0 = packed angel tuck, ~0.45 = angel display, 1 = jet wing) to the three joint rotations.
+ * Shoulder leads, elbow and wrist follow with delays. Endpoints are exactly the config keyframes.
  */
 export function computeWingPose(fold: number, out: WingPose = makeWingPose()): WingPose {
   const f = config.glider.fold
   const x = clamp01(fold)
-  const maxDelay = Math.max(f.shoulderDelay, f.midDelay, f.tipDelay)
-  const window = Math.max(1e-3, 1 - maxDelay)
-  const es = ease(x, f.shoulderDelay, window, f.overshoot)
-  const em = ease(x, f.midDelay, window, f.overshoot)
-  const et = ease(x, f.tipDelay, window, f.overshoot)
-  out.shoulder = (f.shoulderClosedDeg + (f.shoulderOpenDeg - f.shoulderClosedDeg) * es) * DEG
-  out.mid = (f.midClosedDeg + (f.midOpenDeg - f.midClosedDeg) * em) * DEG
-  out.tip = (f.tipClosedDeg + (f.tipOpenDeg - f.tipClosedDeg) * et) * DEG
-  out.shoulderSweep = (f.shoulderSweepClosedDeg + (f.shoulderSweepOpenDeg - f.shoulderSweepClosedDeg) * es) * DEG
-  out.midSweep = (f.midSweepClosedDeg + (f.midSweepOpenDeg - f.midSweepClosedDeg) * em) * DEG
-  out.tipSweep = (f.tipSweepClosedDeg + (f.tipSweepOpenDeg - f.tipSweepClosedDeg) * et) * DEG
+  const window = Math.max(1e-3, 1 - Math.max(f.shoulderDelay, f.elbowDelay, f.wristDelay))
+  jointQuat('shoulder', x, f.shoulderDelay, window, out.shoulder)
+  jointQuat('elbow', x, f.elbowDelay, window, out.elbow)
+  jointQuat('wrist', x, f.wristDelay, window, out.wrist)
   return out
 }
 
-function polyArea(p: [number, number][]): number {
-  let a = 0
-  for (let i = 0; i < p.length; i++) {
-    const q = p[(i + 1) % p.length]
-    a += p[i][0] * q[1] - q[0] * p[i][1]
-  }
-  return Math.abs(a) * 0.5
+/**
+ * Feather spread 0 (closed fan) .. 1 (open) for a feather at root-to-tip position u in 0..1.
+ * The ripple delays tip-most feathers, so the fan opens in a wave. DISPLAY is only partly fanned.
+ */
+export function featherSpread(fold: number, u: number): number {
+  const f = config.glider.fold
+  const x = clamp01((clamp01(fold) - f.ripple * clamp01(u)) / Math.max(1e-3, 1 - f.ripple))
+  if (x <= f.displayFold) return f.displaySpread * smooth(x / f.displayFold)
+  return f.displaySpread + (1 - f.displaySpread) * smooth((x - f.displayFold) / (1 - f.displayFold))
+}
+
+/** Empennage spread 0..1: follows the wing fold, slightly lagging. */
+export function tailSpread(fold: number): number {
+  const lag = config.glider.fold.tailLag
+  return smooth((clamp01(fold) - lag) / Math.max(1e-3, 1 - lag))
+}
+
+/** Root-to-tip order u (0..1) of feather i of n in set `setIndex` (humerus, forearm, hand sets in order). */
+export function featherU(setIndex: number, i: number, n: number, sets: number): number {
+  return (setIndex + (i + 0.5) / n) / sets
 }
 
 const _pose = makeWingPose()
 
-/** Raw projected-horizontal-area sum of the three panels for a fold value (arbitrary units). */
+/** Raw projected horizontal area (arbitrary units) for a fold value. */
 function projected(fold: number): number {
-  const P = config.glider.panels
+  const sets = config.glider.wing.sets
   computeWingPose(fold, _pose)
-  const a1 = _pose.shoulder
-  const a2 = a1 + _pose.mid
-  const a3 = a2 + _pose.tip
-  return (
-    polyArea(P.inner) * Math.max(0, Math.cos(a1)) +
-    polyArea(P.mid) * Math.max(0, Math.cos(a2)) +
-    polyArea(P.tip) * Math.max(0, Math.cos(a3))
-  )
+  let sum = 0
+  for (let si = 0; si < sets.length; si++) {
+    const st = sets[si]
+    // bone frame = product of the joint rotations down to the set's bone
+    _qc.copy(_pose.shoulder)
+    if (st.bone >= 1) _qc.multiply(_pose.elbow)
+    if (st.bone >= 2) _qc.multiply(_pose.wrist)
+    const ny = Math.abs(_n.set(0, 1, 0).applyQuaternion(_qc).y)
+    const area = st.n * 0.5 * (st.len0 + st.len1) * st.width
+    const spread = featherSpread(fold, featherU(si, st.n / 2, st.n, sets.length))
+    sum += area * ny * (0.12 + 0.88 * spread)
+  }
+  return sum
 }
 
 /**

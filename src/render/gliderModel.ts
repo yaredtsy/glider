@@ -1,67 +1,32 @@
 import {
   BoxGeometry,
-  BufferAttribute,
-  Color,
   CylinderGeometry,
-  ExtrudeGeometry,
   Group,
   Mesh,
   Quaternion,
-  Shape,
   SphereGeometry,
   TorusGeometry,
   Vector3,
-  type BufferGeometry,
 } from 'three'
 import { config } from '../game/config'
-import { computeWingPose, makeWingPose } from '../sim/gliderKinematics'
+import { computeWingPose, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { mats } from './materials'
+import { FEATHER_DEPTH, featherGeometry, flatPlate, unitStripX, unitStripZ } from './plates'
 
 const Y = new Vector3(0, 1, 0)
+const DEG = Math.PI / 180
 const SPINE_Y = 0.19
-const WING_Z = -0.08 // chord reference line (glider frame z) the hinges sit on
-const WING_Y = 0.2
-const STICK_ROOT_Z = -0.58
-const STICK_ROOT_X = 0.085
+const STICK_ROOT_Z = -0.6
+const STICK_ROOT_X = 0.05
+const FEATHER_STEP = 0.004 // per-feather layer offset inside a set (avoids z-fighting, gives a stacked look)
 
-/** Flat faceted plate from an outline of [x, forward] points; thickness along +Y, centered on y = 0. */
-function flatPlate(pts: [number, number][], depth: number, bevel: number, tint = 1): ExtrudeGeometry {
-  const shape = new Shape()
-  pts.forEach(([x, f], i) => (i === 0 ? shape.moveTo(x, f) : shape.lineTo(x, f)))
-  const g = new ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, steps: 1 })
-  g.rotateX(-Math.PI / 2) // (x, f, d) -> (x, d, -f): forward = -Z, thickness = +Y
-  g.translate(0, -depth / 2, 0)
-  // lighter top faces, darker undersides, mid-tone bevels / edges
-  const n = g.getAttribute('normal')
-  const col = new Float32Array(n.count * 3)
-  const top = new Color('#66727f').multiplyScalar(tint)
-  const under = new Color('#3c4652')
-  const side = new Color('#5b6777')
-  for (let i = 0; i < n.count; i++) {
-    const ny = n.getY(i)
-    const c = ny > 0.5 ? top : ny < -0.5 ? under : side
-    col[i * 3] = c.r
-    col[i * 3 + 1] = c.g
-    col[i * 3 + 2] = c.b
-  }
-  g.setAttribute('color', new BufferAttribute(col, 3))
-  return g
+interface FeatherRef {
+  group: Group
+  closed: number
+  open: number
+  u: number
 }
-
-/** Thin emissive strip along the edge a->b of a panel outline (inset toward the trailing side). */
-function edgeStrip(a: [number, number], b: [number, number]): BufferGeometry {
-  const dx = b[0] - a[0]
-  const dz = -(b[1] - a[1])
-  const len = Math.hypot(dx, dz)
-  const g = new BoxGeometry(len, 0.036, 0.012)
-  g.rotateY(Math.atan2(-dz, dx))
-  const inset = 0.012
-  g.translate((a[0] + b[0]) / 2 + (-dz / len) * inset, 0, -(a[1] + b[1]) / 2 + (dx / len) * inset)
-  return g
-}
-
-const zRange = (pts: [number, number][]) => [-pts[0][1], -pts[pts.length - 1][1]] as const
 
 export interface GliderModel {
   /** glider frame: forward -Z, up +Y, origin at the rider's hips */
@@ -69,9 +34,9 @@ export interface GliderModel {
   update(rider: RiderState): void
 }
 
-/** Builds the glider hierarchy. Geometry is built once; `update` only sets transforms. */
+/** Builds the glider hierarchy (spine, mount, sticks, two bone-arm wings with feathers). Built once. */
 export function buildGlider(): GliderModel {
-  const P = config.glider.panels
+  const W = config.glider.wing
   const root = new Group()
   root.name = 'glider'
 
@@ -86,19 +51,13 @@ export function buildGlider(): GliderModel {
   const ridgeOutline: [number, number][] = [
     [0.03, 0.5], [0.055, 0.35], [0.055, -0.05], [0.03, -0.2], [-0.03, -0.2], [-0.055, -0.05], [-0.055, 0.35], [-0.03, 0.5],
   ]
-  const ridge = new Mesh(flatPlate(ridgeOutline, 0.022, 0.004, 1.25), mats.plate)
+  const ridge = new Mesh(flatPlate(ridgeOutline, 0.022, 0.004, 'gun', 1.25), mats.plate)
   ridge.position.y = spineTop + 0.011
   root.add(ridge)
   const ridgeTop = spineTop + 0.022 + 0.004
   const ridgeLine = new Mesh(new BoxGeometry(0.009, 0.004, 0.66), mats.cyan)
   ridgeLine.position.set(0, ridgeTop + 0.001, -0.15)
   root.add(ridgeLine)
-  // faint cyan lines along the spine edges
-  for (const s of [-1, 1]) {
-    const e = new Mesh(new BoxGeometry(0.006, 0.006, 0.7), mats.cyan)
-    e.position.set(s * 0.1, SPINE_Y, -0.1)
-    root.add(e)
-  }
   const standoff = new BoxGeometry(0.03, 0.07, 0.04)
   for (const sx of [-0.06, 0.06])
     for (const z of [-0.4, 0.02]) {
@@ -121,61 +80,103 @@ export function buildGlider(): GliderModel {
   ring.position.set(mp[0], mp[1], mp[2])
   root.add(ring)
 
-  // ---- wings
-  const gap = P.gap
-  const innerGeo = flatPlate(P.inner, 0.022, 0.005)
-  const midGeo = flatPlate(P.mid, 0.022, 0.005)
-  const tipGeo = flatPlate(P.tip, 0.022, 0.005)
-  const innerEdge = edgeStrip(P.inner[0], P.inner[1])
-  const midEdge = edgeStrip(P.mid[0], P.mid[1])
-  const tipEdge = edgeStrip(P.tip[0], P.tip[1])
-  const bracketGeo = new BoxGeometry(0.03, 0.034, 1)
-  const dotGeo = new CylinderGeometry(0.02, 0.02, 0.055, 12).rotateX(Math.PI / 2)
-  const capGeo = new SphereGeometry(0.02, 8, 6)
+  // ---- wings: mechanical bone arm (humerus, forearm, hand) with feather plates
+  const boneLen = [W.humerus, W.forearm, W.hand]
+  const sets = W.sets
+  const knuckleGeo = new SphereGeometry(0.042, 10, 8)
+  const ringGeo = new TorusGeometry(0.05, 0.007, 6, 18).rotateX(Math.PI / 2) // hinge axis = bone normal (Y)
+  const boneGeo = boneLen.map((l) => new CylinderGeometry(0.024, 0.03, l, 6).rotateZ(Math.PI / 2).translate(l / 2, 0, 0))
+  const fairingGeo = boneLen.map((l) => flatPlate([[0.0, 0.0], [l, 0.0], [l * 0.985, 0.05], [0.02 * l, 0.058]], 0.018, 0.004, 'armor'))
+  const sliverGeo = new BoxGeometry(0.018, 0.004, 0.05)
+  const capGeo = new SphereGeometry(0.03, 8, 6)
 
-  /** hinge hardware at the group origin, along the root edge: gunmetal bracket bar with red knuckles at both ends */
-  function hardware(g: Group, rootEdge: readonly [number, number]) {
-    const [z0, z1] = rootEdge
-    const len = Math.abs(z1 - z0)
-    const bar = new Mesh(bracketGeo, mats.gunmetal)
-    bar.scale.z = len * 0.72
-    bar.position.z = (z0 + z1) / 2
-    g.add(bar)
-    for (const z of [z0 + Math.sign(z1 - z0) * len * 0.12, z1 - Math.sign(z1 - z0) * len * 0.12]) {
-      const d = new Mesh(dotGeo, mats.red)
-      d.position.z = z
-      g.add(d)
-    }
-    const c = new Mesh(capGeo, mats.red)
-    c.position.z = (z0 + z1) / 2
-    g.add(c)
-  }
+  const feathers: FeatherRef[] = []
+  const sideJoints: Group[][] = [] // per side: [shoulder, elbow, wrist]
 
-  function joint(parent: Group, x: number, panel: BufferGeometry, edge: BufferGeometry, pts: [number, number][]): Group {
-    const g = new Group()
-    g.rotation.order = 'ZYX'
-    g.position.x = x
-    const m = new Mesh(panel, mats.plate)
-    m.position.x = gap / 2
-    const e = new Mesh(edge, mats.cyan)
-    e.position.x = gap / 2
-    g.add(m, e)
-    hardware(g, zRange(pts))
-    parent.add(g)
-    return g
-  }
-
-  const spanOf = (pts: [number, number][]) => Math.max(...pts.map((p) => p[0]))
-  const sides: { shoulder: Group; mid: Group; tip: Group }[] = []
   for (const s of [1, -1]) {
     const side = new Group()
-    side.position.set(0, WING_Y, WING_Z)
     side.scale.x = s // left wing is the mirror image
+    side.name = 'wing'
     root.add(side)
-    const shoulder = joint(side, P.rootX, innerGeo, innerEdge, P.inner)
-    const mid = joint(shoulder, gap / 2 + spanOf(P.inner) + gap / 2, midGeo, midEdge, P.mid)
-    const tip = joint(mid, gap / 2 + spanOf(P.mid) + gap / 2, tipGeo, tipEdge, P.tip)
-    sides.push({ shoulder, mid, tip })
+
+    // wing-root fillet under the feathers (stays put in every pose)
+    const fillet = new Mesh(flatPlate(W.fillet, 0.02, 0.004, 'armor'), mats.armor)
+    fillet.position.y = SPINE_Y - 0.012
+    side.add(fillet)
+
+    // shoulder bracket from the spine edge to the shoulder joint
+    const bracket = new Mesh(new BoxGeometry(0.1, 0.05, 0.14), mats.gunmetal)
+    bracket.position.set(W.root[0] - 0.03, W.root[1] - 0.005, W.root[2])
+    side.add(bracket)
+
+    const shoulder = new Group()
+    shoulder.position.set(W.root[0], W.root[1], W.root[2])
+    side.add(shoulder)
+    const jg: Group[] = [shoulder]
+    let parent = shoulder
+    for (let b = 0; b < 3; b++) {
+      if (b > 0) {
+        const g = new Group()
+        g.position.x = boneLen[b - 1]
+        parent.add(g)
+        parent = g
+        jg.push(g)
+      }
+      // knuckle + glowing joint ring ("gap joint")
+      parent.add(new Mesh(knuckleGeo, mats.gunmetalSmooth), new Mesh(ringGeo, mats.cyan))
+      // bone, armored leading edge, cyan glow lines
+      parent.add(new Mesh(boneGeo[b], mats.gunmetal))
+      const fairing = new Mesh(fairingGeo[b], mats.armor)
+      fairing.position.set(0, 0.002, -0.02)
+      fairing.rotation.y = 0
+      parent.add(fairing)
+      const topLine = new Mesh(unitStripX, mats.cyan)
+      topLine.scale.x = boneLen[b] * 0.86
+      topLine.position.set(boneLen[b] * 0.5, 0.029, 0)
+      parent.add(topLine)
+      const leLine = new Mesh(unitStripX, mats.cyan)
+      leLine.scale.x = boneLen[b] * 0.9
+      leLine.position.set(boneLen[b] * 0.5, 0.012, -0.073)
+      parent.add(leLine)
+      if (b === 2) {
+        const cap = new Mesh(capGeo, mats.gunmetalSmooth)
+        cap.position.x = boneLen[2]
+        parent.add(cap)
+      }
+    }
+    // feathers
+    sets.forEach((st, si) => {
+      const bone = jg[st.bone]
+      for (let i = 0; i < st.n; i++) {
+        const f = st.n === 1 ? 0 : i / (st.n - 1)
+        const len = st.len0 + (st.len1 - st.len0) * f
+        const x = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * f)
+        const fg = new Group()
+        fg.position.set(x, st.layer + FEATHER_STEP * i, 0.012)
+        const plate = new Mesh(featherGeometry(st.width, len), mats.armor)
+        fg.add(plate)
+        // cyan underside glow inset toward the trailing edge
+        const strip = new Mesh(unitStripZ, mats.cyan)
+        strip.scale.z = len * 0.66
+        strip.position.set(st.width * 0.5, -(FEATHER_DEPTH / 2 + 0.0045), len * 0.4)
+        fg.add(strip)
+        bone.add(fg)
+        feathers.push({
+          group: fg,
+          closed: (st.closed0 + (st.closed1 - st.closed0) * f) * DEG,
+          open: (st.open0 + (st.open1 - st.open0) * f) * DEG,
+          u: featherU(si, i, st.n, sets.length),
+        })
+        // small energy sliver at the feather root, between roots
+        if (i < st.n - 1) {
+          const sl = new Mesh(sliverGeo, mats.cyan)
+          const xm = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * ((i + 0.5) / (st.n - 1)))
+          sl.position.set(xm, -0.03, 0.045)
+          bone.add(sl)
+        }
+      }
+    })
+    sideJoints.push(jg)
   }
 
   // ---- control sticks: spine front -> grips, recomputed every frame
@@ -195,18 +196,17 @@ export function buildGlider(): GliderModel {
   const _d = new Vector3()
   const _q = new Quaternion()
 
-  function aim(m: Mesh, from: Vector3, dir: Vector3, len: number, scaleY: boolean) {
-    m.position.copy(from).addScaledVector(dir, len / 2)
-    m.quaternion.setFromUnitVectors(Y, dir)
-    if (scaleY) m.scale.y = len
-  }
-
   function update(rider: RiderState) {
     computeWingPose(rider.fold, pose)
-    for (const s of sides) {
-      s.shoulder.rotation.set(0, -pose.shoulderSweep, pose.shoulder)
-      s.mid.rotation.set(0, -pose.midSweep, pose.mid)
-      s.tip.rotation.set(0, -pose.tipSweep, pose.tip)
+    for (const jg of sideJoints) {
+      jg[0].quaternion.copy(pose.shoulder)
+      jg[1].quaternion.copy(pose.elbow)
+      jg[2].quaternion.copy(pose.wrist)
+    }
+    for (let i = 0; i < feathers.length; i++) {
+      const f = feathers[i]
+      const sp = featherSpread(rider.fold, f.u)
+      f.group.rotation.y = f.closed + (f.open - f.closed) * sp
     }
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? rider.gripLeft : rider.gripRight
@@ -214,8 +214,9 @@ export function buildGlider(): GliderModel {
       _d.subVectors(grip, st.root)
       const len = Math.max(1e-4, _d.length())
       _d.divideScalar(len)
-      aim(st.rod, st.root, _d, len, true)
-      // red handle straddles the grip point along the stick direction
+      st.rod.position.copy(st.root).addScaledVector(_d, len / 2)
+      st.rod.quaternion.setFromUnitVectors(Y, _d)
+      st.rod.scale.y = len
       st.grip.position.copy(grip)
       st.grip.quaternion.copy(_q.setFromUnitVectors(Y, _d))
     }

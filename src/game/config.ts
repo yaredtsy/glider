@@ -93,6 +93,10 @@ export const config = {
     /** knee flex (deg) per m/s^2 of vertical boat acceleration, max (deg) */
     kneeDegPerMs2: 1.2,
     kneeMaxDeg: 22,
+    /** max elevon flap deflection (deg) */
+    maxFlapDeg: 25,
+    /** pitch/roll command smoothing (1/s) */
+    cmdRate: 10,
     /** local points in the glider frame (forward -Z, up +Y, origin at the rider's hips) */
     mountPoint: [0, 0.375, -0.45] as [number, number, number],
     /** hand grips in the glider frame, [left, right], standing and prone arm poses */
@@ -100,38 +104,92 @@ export const config = {
     gripProne: [[-0.24, -0.1, -1.06], [0.24, -0.1, -1.06]] as [number, number, number][],
   },
   glider: {
-    /** seconds for the wings to go from packed to fully open */
-    foldTime: 0.8,
+    /** seconds for the wings to go from packed to fully open (includes the angel-display beat) */
+    foldTime: 1.1,
+    /** keyframes: Euler XYZ degrees per joint (matrix Rx*Ry*Rz), right wing, parent frame = glider frame
+     *  (shoulder) or the parent bone frame (elbow, wrist). Bone axis = +X, feather plane = XZ, normal = +Y. */
+    keyPacked: {
+      shoulderX: 35,
+      shoulderY: 72,
+      shoulderZ: 0,
+      elbowX: 0,
+      elbowY: -162,
+      elbowZ: 43,
+      wristX: 0,
+      wristY: -10,
+      wristZ: 0,
+    },
+    keyDisplay: {
+      shoulderX: 0,
+      shoulderY: -10,
+      shoulderZ: 60,
+      elbowX: 0,
+      elbowY: -8,
+      elbowZ: 10,
+      wristX: 0,
+      wristY: -5,
+      wristZ: -20,
+    },
+    keyOpen: {
+      shoulderX: 0,
+      shoulderY: -27,
+      shoulderZ: 3,
+      elbowX: 0,
+      elbowY: 0,
+      elbowZ: 0,
+      wristX: 0,
+      wristY: 0,
+      wristZ: 0,
+    },
     fold: {
-      /** hinge angles (deg), chordwise axis, positive = tip up. mid/tip are relative to their parent panel */
-      shoulderClosedDeg: 42,
-      shoulderOpenDeg: 3,
-      midClosedDeg: -132,
-      midOpenDeg: 0,
-      tipClosedDeg: -8,
-      tipOpenDeg: 0,
-      /** in-plane sweep-back (deg) */
-      shoulderSweepClosedDeg: 0,
-      shoulderSweepOpenDeg: 0,
-      midSweepClosedDeg: 12,
-      midSweepOpenDeg: 0,
-      tipSweepClosedDeg: 18,
-      tipSweepOpenDeg: 0,
+      /** fold value at which the DISPLAY keyframe is reached */
+      displayFold: 0.45,
+      /** feather spread (0 closed .. 1 open) at the display keyframe */
+      displaySpread: 0.55,
       /** stagger: fraction of the fold travel each joint waits before starting */
       shoulderDelay: 0,
-      midDelay: 0.15,
-      tipDelay: 0.3,
-      /** snap-lock overshoot as a fraction of the joint travel */
-      overshoot: 0.08,
+      elbowDelay: 0.12,
+      wristDelay: 0.24,
+      /** feather ripple: delay (fraction of travel) of the tip-most feather relative to the root-most */
+      ripple: 0.3,
+      /** snap-lock overshoot at full open, as a fraction of the last keyframe segment */
+      overshoot: 0.06,
+      /** the empennage spreads this much later than the wings */
+      tailLag: 0.12,
     },
-    /** panel outlines (right side), [span x, chord-forward y] in meters, for each hinge frame */
-    panels: {
-      inner: [[0, 0.42], [0.4, 0.17], [0.4, -0.34], [0, -0.43]] as [number, number][],
-      mid: [[0, 0.17], [0.35, 0.0], [0.35, -0.3], [0, -0.34]] as [number, number][],
-      tip: [[0, 0.0], [0.34, -0.27], [0, -0.3]] as [number, number][],
-      /** hinge offsets from the parent's outer edge (gap) and the root hinge x */
-      gap: 0.02,
-      rootX: 0.09,
+    wing: {
+      /** shoulder joint position (right side) in the glider frame, on the spine at the shoulder blades */
+      root: [0.14, 0.2, -0.45] as [number, number, number],
+      humerus: 0.45,
+      forearm: 0.5,
+      hand: 0.4,
+      /**
+       * Feather sets. Feather i of n sits at bone fraction t0..t1, length len0..len1, with fan angle
+       * (deg about the bone normal, 0 = perpendicular to the bone, 90 = along the bone toward the tip)
+       * closed0..closed1 and open0..open1. Open angle 27 = pointing straight aft for a 27 deg sweep.
+       */
+      sets: [
+        { name: 'coverts', bone: 0, n: 4, t0: 0.12, t1: 0.85, len0: 0.3, len1: 0.3, width: 0.1, layer: 0.034, closed0: 76, closed1: 70, open0: 27, open1: 27 },
+        { name: 'secondaries', bone: 1, n: 6, t0: 0.04, t1: 0.94, len0: 0.7, len1: 0.5, width: 0.14, layer: 0.0, closed0: 80, closed1: 88, open0: -12, open1: 24 },
+        { name: 'primaries', bone: 2, n: 6, t0: 0.06, t1: 0.7, len0: 0.52, len1: 0.3, width: 0.14, layer: -0.026, closed0: 80, closed1: 88, open0: 12, open1: 17 },
+      ],
+      /** wing-root fillet plate (glider frame x, forward) under the feathers, fills the gap to the spine */
+      fillet: [[0.1, 0.5], [0.34, 0.4], [0.46, 0.2], [0.4, -0.12], [0.26, -0.26], [0.1, -0.3]] as [number, number][],
+    },
+    /** empennage on each ankle */
+    tail: {
+      /** stabilizer plates: [length, width] */
+      plates: [[0.44, 0.1], [0.37, 0.09], [0.3, 0.08]] as [number, number][],
+      /** sweep (deg, + = along the calf toward the knee) closed / open, and the fan offset per plate when open */
+      sweepClosedDeg: 90,
+      sweepOpenDeg: -38,
+      fanDeg: 13,
+      anhedralDeg: 8,
+      finLength: 0.2,
+      finWidth: 0.08,
+      finCantDeg: 22,
+      flapLength: 0.3,
+      flapWidth: 0.07,
     },
     preview: {
       /** -1 = off, else 0..1 */
@@ -140,6 +198,10 @@ export const config = {
       poseOverride: -1,
       useLeanOverride: false,
       leanOverride: 0,
+      usePitchOverride: false,
+      pitchOverride: 0,
+      useRollOverride: false,
+      rollOverride: 0,
     },
   },
   followCam: {

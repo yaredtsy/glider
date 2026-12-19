@@ -70,7 +70,6 @@ export function DebugPanel() {
   )
   useControls('Glider preview', () => {
     const f = config.glider.fold
-    const deg = { min: -180, max: 180, step: 0.5 }
     const del = { min: 0, max: 0.8, step: 0.01 }
     return Object.assign(
       {},
@@ -79,28 +78,42 @@ export function DebugPanel() {
         poseOverride: { min: -1, max: 1, step: 0.01 },
         useLeanOverride: {},
         leanOverride: { min: -1, max: 1, step: 0.01 },
+        usePitchOverride: {},
+        pitchOverride: { min: -1, max: 1, step: 0.01 },
+        useRollOverride: {},
+        rollOverride: { min: -1, max: 1, step: 0.01 },
       }),
       bind(config.glider, { foldTime: { min: 0.1, max: 4, step: 0.05 } }),
       bind(f, {
-        shoulderClosedDeg: deg,
-        shoulderOpenDeg: deg,
-        midClosedDeg: deg,
-        midOpenDeg: deg,
-        tipClosedDeg: deg,
-        tipOpenDeg: deg,
-        shoulderSweepClosedDeg: deg,
-        shoulderSweepOpenDeg: deg,
-        midSweepClosedDeg: deg,
-        midSweepOpenDeg: deg,
-        tipSweepClosedDeg: deg,
-        tipSweepOpenDeg: deg,
+        displayFold: { min: 0.1, max: 0.9, step: 0.01 },
+        displaySpread: { min: 0, max: 1, step: 0.01 },
         shoulderDelay: del,
-        midDelay: del,
-        tipDelay: del,
+        elbowDelay: del,
+        wristDelay: del,
+        ripple: { min: 0, max: 0.8, step: 0.01 },
         overshoot: { min: 0, max: 0.3, step: 0.005 },
+        tailLag: { min: 0, max: 0.6, step: 0.01 },
       }),
     ) as never
   })
+  const deg = { min: -180, max: 180, step: 0.5 }
+  const keySpec = {
+    shoulderX: deg, shoulderY: deg, shoulderZ: deg,
+    elbowX: deg, elbowY: deg, elbowZ: deg,
+    wristX: deg, wristY: deg, wristZ: deg,
+  }
+  useControls('Wing keyframe: PACKED', () => bind(config.glider.keyPacked, keySpec))
+  useControls('Wing keyframe: DISPLAY', () => bind(config.glider.keyDisplay, keySpec))
+  useControls('Wing keyframe: OPEN', () => bind(config.glider.keyOpen, keySpec))
+  useControls('Empennage', () =>
+    bind(config.glider.tail, {
+      sweepClosedDeg: deg,
+      sweepOpenDeg: deg,
+      fanDeg: { min: 0, max: 40, step: 0.5 },
+      anhedralDeg: { min: -20, max: 30, step: 0.5 },
+      finCantDeg: { min: -10, max: 50, step: 0.5 },
+    }),
+  )
   useControls('Rider', () =>
     bind(config.rider, {
       proneHipHeight: { min: 0.8, max: 3, step: 0.05 },
@@ -114,6 +127,8 @@ export function DebugPanel() {
       reactRate: { min: 0.5, max: 20, step: 0.1 },
       kneeDegPerMs2: { min: 0, max: 5, step: 0.1 },
       kneeMaxDeg: { min: 0, max: 45, step: 0.5 },
+      maxFlapDeg: { min: 0, max: 45, step: 0.5 },
+      cmdRate: { min: 1, max: 30, step: 0.5 },
     }),
   )
   useControls('Chase camera', () =>

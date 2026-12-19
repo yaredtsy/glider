@@ -34,6 +34,9 @@ export class RiderState {
   poseTarget = 0
   /** -1..1 leg swing (+ = feet to the right) */
   lean = 0
+  /** -1..1 elevon commands for the leg-mounted empennage (Phase 5 drives these). pitch + = trailing edge down */
+  pitch = 0
+  roll = 0
   /** reaction lean (rad). Fwd: + = leans forward. Side: + = leans right. */
   bodyLeanFwd = 0
   bodyLeanSide = 0
@@ -57,6 +60,7 @@ export class RiderState {
     this.fold = this.foldTarget = 0
     this.pose = this.poseTarget = 0
     this.lean = 0
+    this.pitch = this.roll = 0
     this.bodyLeanFwd = this.bodyLeanSide = this.kneeFlex = 0
     this.primed = false
     this.updateAttachments()
@@ -65,6 +69,12 @@ export class RiderState {
   /** Eased pose used for visuals and grip blending. */
   get poseEased() {
     return smooth01(this.pose)
+  }
+
+  /** Elevon flap deflections (rad), right/left: pitch -/+ roll (mix), clamped to +-maxFlapDeg. */
+  flapAngle(side: number): number {
+    const m = (config.rider.maxFlapDeg * Math.PI) / 180
+    return clamp(this.pitch - side * this.roll, -1, 1) * m
   }
 
   toggleFold() {
@@ -102,6 +112,10 @@ export class RiderState {
     if (pv.poseOverride >= 0) this.pose = clamp(pv.poseOverride, 0, 1)
     const leanTarget = pv.useLeanOverride ? clamp(pv.leanOverride, -1, 1) : 0
     this.lean += (leanTarget - this.lean) * damp(r.leanRate, dt)
+    const pitchTarget = pv.usePitchOverride ? clamp(pv.pitchOverride, -1, 1) : 0
+    const rollTarget = pv.useRollOverride ? clamp(pv.rollOverride, -1, 1) : 0
+    this.pitch += (pitchTarget - this.pitch) * damp(r.cmdRate, dt)
+    this.roll += (rollTarget - this.roll) * damp(r.cmdRate, dt)
 
     // on-board reactions from the boat's acceleration and yaw rate
     const b = boat.body

@@ -2,19 +2,19 @@ import {
   BoxGeometry,
   CapsuleGeometry,
   CatmullRomCurve3,
-  ExtrudeGeometry,
   Group,
   MathUtils,
   Mesh,
   Quaternion,
-  Shape,
   SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector3,
 } from 'three'
 import { config } from '../game/config'
+import { tailSpread } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
+import { buildEmpennage } from './empennageModel'
 import { buildGlider } from './gliderModel'
 import { mats } from './materials'
 
@@ -61,6 +61,17 @@ export function buildRider(): RiderRig {
   chestMesh.scale.set(1.25, 1, 0.8)
   chestMesh.position.y = 0.3
   torso.add(chestMesh)
+  chestMesh.userData.body = true
+  hips.userData.body = true
+  // white chest / back plate over the dark undersuit
+  const chestPlate = new Mesh(capsule(0.158, 0.34), mats.armorSmooth)
+  chestPlate.scale.set(1.27, 1, 0.88)
+  chestPlate.position.y = 0.37
+  chestPlate.userData.body = true
+  torso.add(chestPlate)
+  const chestDot = new Mesh(new SphereGeometry(0.017, 10, 8), mats.cyan)
+  chestDot.position.set(0, 0.45, -0.138)
+  torso.add(chestDot)
   const belt = new Mesh(new TorusGeometry(0.15, 0.014, 6, 24), mats.redSmooth)
   belt.rotation.x = Math.PI / 2
   belt.scale.set(1.15, 0.85, 1)
@@ -72,7 +83,7 @@ export function buildRider(): RiderRig {
     for (let i = 0; i <= 8; i++) {
       const u = i / 8
       const x = s * (0.14 - 0.28 * u)
-      const z = 0.118 * Math.sqrt(Math.max(0.05, 1 - (x / 0.2) ** 2)) + 0.006
+      const z = 0.138 * Math.sqrt(Math.max(0.05, 1 - (x / 0.2) ** 2)) + 0.012
       pts.push(new Vector3(x, 0.5 - 0.42 * u, z))
     }
     const strap = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts), 16, 0.013, 6, false), mats.redSmooth)
@@ -98,22 +109,31 @@ export function buildRider(): RiderRig {
   visor.scale.set(1.01, 1.09, 1.17)
   visor.position.copy(helmet.position)
   head.add(visor)
+  helmet.userData.body = true
+  for (const s of [-1, 1]) {
+    const ring = new Mesh(new TorusGeometry(0.045, 0.008, 8, 20).rotateY(Math.PI / 2), mats.cyan)
+    ring.position.set(s * 0.127, 0.13, 0.01)
+    head.add(ring)
+  }
   const crest = new Mesh(new BoxGeometry(0.012, 0.03, 0.2), mats.redSmooth)
   crest.position.set(0, 0.255, 0.01)
   head.add(crest)
 
   // ---- shoulders + arms (solved by IK in the pelvis frame, so they always reach the grips)
-  const shoulderBall = new SphereGeometry(0.06, 12, 10)
+  const shoulderBall = new SphereGeometry(0.085, 14, 10)
   const upGeo = capsule(0.047, L_UP + 0.04)
   const foreGeo = capsule(0.04, L_FORE + 0.04)
   const elbowGeo = new SphereGeometry(0.046, 10, 8)
   const handGeo = new SphereGeometry(0.052, 12, 10)
   const arms = [-1, 1].map((s) => {
-    const sh = new Mesh(shoulderBall, mats.suitPanel)
-    sh.position.set(s * SHOULDER.x, SHOULDER.y, 0)
+    const sh = new Mesh(shoulderBall, mats.armorSmooth)
+    sh.scale.set(1.15, 0.85, 1.2)
+    sh.position.set(s * (SHOULDER.x + 0.025), SHOULDER.y + 0.02, 0)
+    sh.userData.body = true
     torso.add(sh)
     const up = new Mesh(upGeo, mats.suit)
-    const fore = new Mesh(foreGeo, mats.suitPanel)
+    const fore = new Mesh(foreGeo, mats.armorSmooth)
+    up.userData.body = fore.userData.body = true
     const elbow = new Mesh(elbowGeo, mats.suit)
     const hand = new Mesh(handGeo, mats.boot)
     pelvis.add(up, fore, elbow, hand)
@@ -123,13 +143,9 @@ export function buildRider(): RiderRig {
   // ---- legs: hip -> knee -> ankle, boots, V-tail fins
   const thighGeo = capsule(0.07, L_THIGH + 0.05)
   const shinGeo = capsule(0.055, L_SHIN + 0.05)
-  const kneeGeo = new SphereGeometry(0.06, 10, 8)
+  const kneeGeo = new SphereGeometry(0.068, 12, 8)
   const bootGeo = capsule(0.05, 0.27).rotateX(Math.PI / 2)
   const ringGeo = new TorusGeometry(0.056, 0.008, 6, 14).rotateX(Math.PI / 2)
-  const finShape = new Shape()
-  finShape.moveTo(0, 0.1).lineTo(0.24, -0.1).lineTo(0.2, -0.12).lineTo(0, -0.07).closePath()
-  const finGeo = new ExtrudeGeometry(finShape, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1 })
-  finGeo.translate(0, 0, -0.005)
   const legs = [-1, 1].map((s) => {
     const hip = new Group()
     hip.rotation.order = 'ZXY'
@@ -137,12 +153,16 @@ export function buildRider(): RiderRig {
     pelvis.add(hip)
     const thigh = new Mesh(thighGeo, mats.suit)
     thigh.position.y = -L_THIGH / 2
+    thigh.userData.body = true
     hip.add(thigh)
     const knee = new Group()
     knee.position.y = -L_THIGH
     hip.add(knee)
-    knee.add(new Mesh(kneeGeo, mats.suit))
-    const shin = new Mesh(shinGeo, mats.suitPanel)
+    const kneeCap = new Mesh(kneeGeo, mats.armorSmooth)
+    kneeCap.scale.set(1, 1, 1.1)
+    knee.add(kneeCap)
+    const shin = new Mesh(shinGeo, mats.armorSmooth)
+    shin.userData.body = true
     shin.position.y = -L_SHIN / 2
     knee.add(shin)
     const ankle = new Group()
@@ -153,12 +173,9 @@ export function buildRider(): RiderRig {
     boot.position.set(0, -0.04, -0.05)
     ankle.add(boot)
     ankle.add(new Mesh(ringGeo, mats.redSmooth))
-    // fin: span points up/out in the leg frame (+Z_torso is "up" when prone), a V with its twin
-    const fin = new Mesh(finGeo, mats.fin)
-    fin.rotation.y = s > 0 ? -Math.PI / 3 : -(2 * Math.PI) / 3
-    fin.position.set(0, -0.01, 0.05)
-    ankle.add(fin)
-    return { s, hip, knee, ankle }
+    const tail = buildEmpennage(s > 0 ? 1 : -1)
+    ankle.add(tail.root)
+    return { s, hip, knee, ankle, tail }
   })
 
   // ---- glider rides on the pelvis (the harness); glider frame = pelvis frame rotated +90 deg about X
@@ -189,10 +206,12 @@ export function buildRider(): RiderRig {
     const kb = MathUtils.lerp(2 * (0.3 + r.kneeFlex * 0.5), 0.18, pe)
     const hipStand = L_THIGH * Math.cos(0.3 + r.kneeFlex * 0.5) + L_SHIN * Math.cos(0.3 + r.kneeFlex * 0.5) + FOOT_H
     const swing = r.lean * c.maxLegSwingDeg * DEG
+    const tSpread = tailSpread(r.fold)
     for (const l of legs) {
       l.hip.rotation.set(a1, 0, swing)
       l.knee.rotation.x = -kb
       l.ankle.rotation.x = -pe * 1.1
+      l.tail.update(tSpread, r.flapAngle(l.s))
     }
 
     leanG.rotation.set(-r.bodyLeanFwd * pm, 0, -r.bodyLeanSide * pm)
