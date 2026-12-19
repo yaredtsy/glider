@@ -147,7 +147,7 @@ class ChaseState {
 function applyShake(cam: PerspectiveCamera, shakeT: number, speed01: number, tension: number) {
   const c = config.camera
   if (!c.shakeEnabled) return
-  const a = clamp(c.shakeSpeed * speed01 + c.shakeTension * tension + c.shakeChop * motion.chop, 0, 1.5)
+  const a = clamp(c.shakeSpeed * Math.pow(speed01, c.shakeSpeedPow) + c.shakeTension * tension + c.shakeChop * motion.chop, 0, 1.5)
   if (a < 1e-3) return
   const rot = a * c.shakeRotDeg * DEG
   cam.rotateX(rot * wobble(shakeT, 1.0))

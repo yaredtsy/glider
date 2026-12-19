@@ -8,6 +8,7 @@ import { CameraRig } from './render/CameraRig'
 import { Environment } from './render/Environment'
 import { Ocean } from './render/Ocean'
 import { Buoys } from './render/Buoys'
+import { Drifters } from './render/Drifters'
 import { Landmarks } from './render/Landmarks'
 import { RopeMesh } from './render/RopeMesh'
 import { RiderGliderRig } from './render/RiderGliderRig'
@@ -15,6 +16,7 @@ import { TowBoatMesh } from './render/TowBoatMesh'
 import { TestKiteMesh } from './render/TestKiteMesh'
 import { WaterFx } from './render/WaterFx'
 import { Hud } from './ui/Hud'
+import { SpeedLines } from './ui/SpeedLines'
 import { HudUpdater } from './ui/HudUpdater'
 
 export default function App() {
@@ -36,6 +38,7 @@ export default function App() {
         <Ocean />
         <Landmarks />
         <Buoys />
+        <Drifters />
         <TowBoatMesh />
         <RiderGliderRig />
         <RopeMesh />
@@ -44,6 +47,7 @@ export default function App() {
         <CameraRig mode={cameraMode} />
         <HudUpdater />
       </Canvas>
+      <SpeedLines />
       <Hud />
       <DebugPanel />
     </>

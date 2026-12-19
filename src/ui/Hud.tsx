@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { config } from '../game/config'
 import { useHud } from '../game/store'
 
 const FONT = '"Avenir Next Condensed", "DIN Condensed", "Bahnschrift", "Barlow Condensed", "Segoe UI", system-ui, sans-serif'
@@ -39,6 +40,36 @@ function Bar({ value }: { value: number }) {
         }}
       />
       <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,.45)' }} />
+    </div>
+  )
+}
+
+/** Speed bar with a needle: fills with the boat speed (0..maxKmh), ticks every 20 km/h, the speed-line threshold marked. */
+function SpeedBar({ kmh, maxKmh, lineKmh }: { kmh: number; maxKmh: number; lineKmh: number }) {
+  const f = Math.max(0, Math.min(1.05, kmh / maxKmh))
+  const color = f > 0.85 ? 'linear-gradient(90deg,#34d1c8,#ffb347,#ff5a4a)' : 'linear-gradient(90deg,#34d1c8,#6bf0a8)'
+  return (
+    <div style={{ position: 'relative', width: 150, height: 14 }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 4, height: 6, borderRadius: 3, background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: `${Math.min(1, f) * 100}%`, background: color, transition: 'width .12s linear' }} />
+      </div>
+      {Array.from({ length: Math.floor(maxKmh / 20) + 1 }, (_, i) => (
+        <div key={i} style={{ position: 'absolute', top: 2, height: i % 2 === 0 ? 10 : 6, marginTop: i % 2 === 0 ? 0 : 2, left: `${((i * 20) / maxKmh) * 100}%`, width: 1, background: 'rgba(255,255,255,.28)' }} />
+      ))}
+      <div style={{ position: 'absolute', top: -1, height: 16, width: 1, left: `${(lineKmh / maxKmh) * 100}%`, background: 'rgba(51,214,255,.7)' }} />
+      <div
+        style={{
+          position: 'absolute',
+          top: -2,
+          width: 3,
+          height: 18,
+          borderRadius: 2,
+          left: `calc(${Math.min(1, f) * 100}% - 1.5px)`,
+          background: '#ffffff',
+          boxShadow: '0 0 8px rgba(120,220,255,.9)',
+          transition: 'left .12s linear',
+        }}
+      />
     </div>
   )
 }
@@ -230,9 +261,12 @@ export function Hud() {
       </div>
 
       <div style={{ ...base, ...panel, bottom: 22, left: '50%', transform: 'translateX(-50%)', padding: '12px 22px 14px', display: 'flex', gap: 26, alignItems: 'center' }}>
-        <div style={{ textAlign: 'center', minWidth: 120 }}>
+        <div style={{ textAlign: 'center', minWidth: 150 }}>
           <div style={{ fontSize: 64, lineHeight: 0.95, fontWeight: 600, letterSpacing: '-.01em' }}>{kmh}</div>
           <div style={label}>km/h</div>
+          <div style={{ marginTop: 6, display: 'flex', justifyContent: 'center' }}>
+            <SpeedBar kmh={kmh} maxKmh={Math.round((config.towboat.speedHoldTarget * 3.6) / 20) * 20} lineKmh={config.speedFx.linesStartKmh} />
+          </div>
         </div>
         <div style={{ display: 'grid', gap: 9 }}>
           <div>

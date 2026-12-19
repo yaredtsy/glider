@@ -47,6 +47,10 @@ export function Ocean() {
     getSunDirection(u.uSunDir.value)
     u.uFoam.value = config.ocean.foamAmount
     u.uSunSpec.value = config.ocean.sunSpecular
+    u.uDetail.value = config.ocean.detail
+    u.uDetailScale.value = config.ocean.detailScale
+    u.uFlecks.value = config.ocean.flecks
+    u.uSparkle.value = config.ocean.sparkle
     const c = cache.current
     if (c.deep !== config.ocean.deepColor) {
       c.deep = config.ocean.deepColor

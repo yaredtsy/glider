@@ -375,7 +375,10 @@ export class Glider implements TowedBody {
       // lift: perpendicular to the velocity and the span axis (x): xhat cross vhat = (0, -vz, vy)
       const ln = Math.hypot(ivy, ivz)
       if (ln > 1e-3) {
-        const lm = clamp(q * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g) * liftScale
+        // lift builds with V^2 only up to liftRefSpeed; faster than that it grows at liftOverRate of the excess speed
+        // (a fast tow must not rocket the glider up), so the strong boat speed buys range, not climb
+        const ve = V <= c.liftRefSpeed ? V : c.liftRefSpeed + (V - c.liftRefSpeed) * c.liftOverRate
+        const lm = clamp(0.5 * c.airDensity * ve * ve * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g) * liftScale
         _fl.y += (lm * -ivz) / ln
         _fl.z += (lm * ivy) / ln
       }
@@ -405,7 +408,7 @@ export class Glider implements TowedBody {
         flare * DEG +
         // lift-limited dive: S asks for a steady descent of about diveGammaDeg, so the nose-down attitude (alpha + path angle)
         // settles instead of the dive steepening without limit; the further past that angle, the more alpha is pulled in
-        clamp(c.diveHold * (-gamma - -pcEff * c.diveGammaDeg * DEG), 0, 12 * DEG) * (pcEff < 0 ? 1 : 0) -
+        clamp(c.diveHold * (-gamma - -pcEff * Math.min(c.diveGammaDeg * DEG, Math.asin(Math.min(1, c.diveMaxSink / V)))), 0, 12 * DEG) * (pcEff < 0 ? 1 : 0) -
         clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG) -
         edge * tw.windowNoseDownDeg * DEG
       let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))

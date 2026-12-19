@@ -381,7 +381,8 @@ describe('Tow (boat + rope + kite)', () => {
     expect(r20.rk).toBeGreaterThan(r20.rb)
   })
 
-  const STEER_AMP = 0.6
+  // scaled with the boat speed (24 -> 39 m/s): 0.6 x 24/39, so the whip loads on the short lines stay comparable
+  const STEER_AMP = 0.37
   it('stays stable for random steering at several rope lengths', () => {
     config.tow.boatReactionScale = 0.35 // dev-only test kite: validated with two-way coupling
     for (const L of [3, 20, 60, 140]) {

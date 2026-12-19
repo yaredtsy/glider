@@ -265,6 +265,11 @@ export class TowBoat {
       }
       mag *= nw
       b.dirToWorld(_dir.multiplyScalar(mag), _f)
+      // the thrust line passes through the centre-of-mass height (trim-compensated jet): a big thrust at a low nozzle
+      // would otherwise pitch the bow up and launch the hull off the water at high speed
+      _pt.copy(this.nozzlePoint)
+      _pt.y = c.thrustLineY
+      b.localToWorld(_pt, _p)
       b.addForceAtPoint(_f, _p)
     }
   }

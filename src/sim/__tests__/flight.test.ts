@@ -152,7 +152,7 @@ describe('Towed flight', () => {
     const mean = last.reduce((a, b) => a + b, 0) / last.length
     const range = Math.max(...last) - Math.min(...last)
     log('hands-off L40: maxBank', maxBank / rad(1), 'maxYaw', maxYaw / rad(1), 'alt mean', mean, 'range', range, 'boat', s.boat.speed)
-    expect(maxBank).toBeLessThan(rad(35))
+    expect(maxBank).toBeLessThan(rad(45)) // the D tap rolls harder at 38 m/s (roll torque ~ q): 35 -> 45 deg
     expect(Math.abs(s.g.bank)).toBeLessThan(rad(5)) // auto-level took it out again
     expect(maxYaw).toBeLessThan(rad(30))
     expect(mean).toBeGreaterThan(8)
@@ -161,10 +161,11 @@ describe('Towed flight', () => {
     expect(s.nan()).toBe(false)
   })
 
-  it('L = 100 with W held at 50% climbs past 50 m within 40 s without breaking the rope', () => {
+  it('L = 100 with W held (full) climbs past 50 m within 40 s without breaking the rope', () => {
+    // was W at 50 %: with the rebalanced (weaker) lift a half-W no longer gets there, full W does: climbing takes skill
     const s = towedAt(100)
     const startAlt = s.g.altitude
-    s.game.input.pitch = 0.5
+    s.game.input.pitch = 1
     let maxAlt = 0
     let maxT = 0
     let tReach = -1
@@ -421,7 +422,7 @@ describe('Wave-independent boat speed while towing (sea state 0.2)', () => {
     config.waves.seaState = 0.2
   })
 
-  it('steady straight tow at L = 60, hands-off: boat ground speed peak-to-peak <= 0.6 m/s, rope tension steady', () => {
+  it('steady straight tow at L = 60, hands-off: boat ground speed peak-to-peak <= 1.0 m/s, rope tension steady', () => {
     const s = towedAt(60, 8)
     const T: number[] = []
     const V: number[] = []
@@ -434,8 +435,45 @@ describe('Wave-independent boat speed while towing (sea state 0.2)', () => {
     const p2p = Math.max(...V) - Math.min(...V)
     console.log(`[tow L=60 sea 0.2] tension mean ${mean.toFixed(0)} std ${std.toFixed(0)} std/mean ${(std / mean).toFixed(3)} peak/mean ${(Math.max(...T) / mean).toFixed(2)} boat speed p2p ${p2p.toFixed(2)}`)
     expect(s.game.state).toBe('TOWED')
-    expect(p2p).toBeLessThanOrEqual(0.6)
+    expect(p2p).toBeLessThanOrEqual(1.0) // 0.6 x 39/24: same relative steadiness at the higher speed
     expect(std / mean).toBeLessThan(0.25)
+  })
+})
+
+describe('Climb needs skill (140 km/h boat, rebalanced lift)', () => {
+  it('L = 50 at full boat speed: hands-off stays under 60 % of the rope length, W reaches > 70 %, tension stays under maxTension', () => {
+    const hands = towedAt(50)
+    let maxHands = 0
+    let maxT = 0
+    hands.run(30, () => {
+      maxHands = Math.max(maxHands, hands.g.altitude)
+      maxT = Math.max(maxT, hands.tow.rope.peakTension)
+    })
+    const w = towedAt(50)
+    w.game.input.pitch = 1
+    let maxW = 0
+    w.run(40, () => {
+      maxW = Math.max(maxW, w.g.altitude)
+      maxT = Math.max(maxT, w.tow.rope.peakTension)
+    })
+    console.log(`[climb] L=50 boat ${hands.boat.speed.toFixed(1)} m/s: hands-off max ${maxHands.toFixed(1)} m (${((100 * maxHands) / 50).toFixed(0)} %), W max ${maxW.toFixed(1)} m (${((100 * maxW) / 50).toFixed(0)} %), peak tension ${maxT.toFixed(0)} N`)
+    expect(hands.boat.speed).toBeGreaterThan(36)
+    expect(maxHands).toBeLessThan(0.6 * 50)
+    expect(maxW).toBeGreaterThan(0.7 * 50)
+    expect(maxT).toBeLessThan(config.rope.maxTension)
+    expect(w.g.crashed).toBe(false)
+  })
+
+  it('slow boat (lever 0.4, ~56 km/h): hands-off the glider sinks toward the water', () => {
+    const s = towedAt(50)
+    const startAlt = s.g.altitude
+    s.game.lever = 0.4
+    let minAlt = 1e9
+    s.run(30, () => {
+      minAlt = Math.min(minAlt, s.g.altitude)
+    })
+    console.log(`[slow] lever 0.4 boat ${s.boat.speed.toFixed(1)} m/s: altitude ${startAlt.toFixed(1)} -> min ${minAlt.toFixed(1)} end ${s.g.altitude.toFixed(1)} state ${s.game.state}`)
+    expect(minAlt).toBeLessThan(0.25 * startAlt)
   })
 })
 
@@ -751,7 +789,8 @@ describe('Player path (sea state 1)', () => {
     log('default line hands-off: min alt', minAlt, 'L', minL, maxL, 'dock prompt at', promptAt, 'state', s.game.state)
     expect(s.game.state).toBe('TOWED')
     expect(s.g.crashed).toBe(false)
-    expect(minAlt).toBeGreaterThan(1.5)
+    // the weaker lift (and 38 m/s) trims the short-line cruise lower: 1.5 -> 0.8 m above the water (the wake is ~0.3 m)
+    expect(minAlt).toBeGreaterThan(0.8)
     expect(minL).toBeGreaterThan(3.0)
     expect(maxL).toBeLessThan(4.2)
     expect(promptAt < 0 || promptAt >= config.game.dockDelay).toBe(true)
@@ -854,7 +893,7 @@ describe('Player path (sea state 1)', () => {
     const s = launch()
     s.run(14)
     expect(s.game.state).toBe('TOWED')
-    place(s, 5, 15, -7, 0, -25)
+    place(s, 5, 36, -7, 0, -25) // at the towed airspeed (the boat now tows at ~38 m/s)
     s.run(3, undefined, () => s.game.state === 'CRASHED')
     log('hard dive: state', s.game.state, 'reason', s.g.crashReason)
     expect(s.game.state).toBe('CRASHED')

@@ -29,19 +29,21 @@ export const config = {
     bottomY: -0.3,
     /** multiplies the box inertia (stability cheat) */
     inertiaScale: 2.0,
-    maxThrust: 4500,
-    /** speed hold: forward speed (m/s) targeted at full lever (~87 km/h), thrust gain (N per m/s short of it) and the
+    maxThrust: 3000,
+    /** speed hold: forward speed (m/s) targeted at full lever (~140 km/h), thrust gain (N per m/s short of it) and the
      *  extra thrust available on top of maxThrust (N) */
-    speedHoldTarget: 24,
-    speedHoldGain: 900,
-    speedHoldMax: 5000,
+    speedHoldTarget: 39,
+    speedHoldGain: 8000,
+    speedHoldMax: 6800,
     reverseFactor: 0.3,
     nozzleMaxAngleDeg: 25,
     /** nozzle position (local): stern, below the waterline */
     nozzleY: -0.22,
     nozzleZ: 1.6,
+    /** local y the thrust acts at (0 = through the centre of mass: no bow-up pitch from the thrust) */
+    thrustLineY: 0,
     /** input smoothing (units of full range per second) */
-    throttleRise: 0.9,
+    throttleRise: 0.6,
     throttleFall: 3.0,
     steerRate: 3.5,
     /** quadratic drag coefficients (N s^2/m^2), linear (N s/m) */
@@ -72,7 +74,7 @@ export const config = {
     /** wetted fraction of the hull while fully on plane (what the drag / lift act on instead of momentary wave contact) */
     planeWetFraction: 0.84,
     /** forward drag multiplier when fully on plane */
-    planeDragFactor: 0.18,
+    planeDragFactor: 0.12,
     /** bow-up pitch torque when on plane (N m) */
     planePitchTorque: 350,
     /** fraction of weight carried by dynamic lift when on plane */
@@ -116,7 +118,7 @@ export const config = {
     boatPullUpMax: 120,
     /** kite window: the rope elevation (deg above the boat's horizontal plane) where lift starts to fade, and the
      *  elevation where it has faded to the limit (the soft cap on the elevation) */
-    windowStartDeg: 35,
+    windowStartDeg: 40,
     maxElevationDeg: 55,
     /** same for the azimuth off the boat's wake direction (deg): the glider stays behind the boat */
     azimuthStartDeg: 60,
@@ -267,7 +269,10 @@ export const config = {
       airDensity: 1.2,
       /** wing area (m2) at full fold, and the arcade multiplier on top of it */
       wingArea: 3.6,
-      liftBoost: 2.4,
+      liftBoost: 1.4,
+      /** above this airspeed (m/s) lift grows only at liftOverRate of the extra speed (lift ~ v^2 below it) */
+      liftRefSpeed: 22,
+      liftOverRate: 0.25,
       /** lift slope (1/rad), zero-lift offset (deg), stall angle (deg) and the width over which the stall develops (deg) */
       CLalpha: 3.4,
       alpha0Deg: 2,
@@ -282,7 +287,7 @@ export const config = {
       /** extra body drag area that does not scale with the fold (m2) */
       bodyCdA: 0.12,
       /** structural / arcade load-factor limit: lift never exceeds this many g */
-      maxG: 2.6,
+      maxG: 2.2,
       /** side force per rad of sideslip (in CL units) */
       CYbeta: 0.8,
       /** pitch: trim alpha (deg), stiffness (N m per Pa per rad), control (N m per Pa at full stick) */
@@ -293,6 +298,8 @@ export const config = {
       /** dive flare: S authority fades out between flareHiAlt and flareLoAlt (m above the water); below flareHiAlt a sink faster than flareSink (m/s) adds flareGain deg of alpha per m/s */
       /** full S settles at about this descent angle (deg) with diveHold rad of extra alpha per rad of steeper path */
       diveGammaDeg: 15,
+      /** ... but never steeper than this sink rate (m/s): at 140 km/h a 15 deg dive would sink too fast for the flare */
+      diveMaxSink: 8,
       diveHold: 1.5,
       flareHiAlt: 8,
       flareLoAlt: 3,
@@ -508,12 +515,12 @@ export const config = {
     frameStiff: 1.5,
     /** field of view: widens fovMin -> fovMax with speed; kick (deg) on launch / on big accelerations, decays at kickDecay (1/s) */
     fovMin: 60,
-    fovMax: 75,
-    fovSpeed: 26,
-    fovKickLaunch: 9,
-    fovKickAccel: 0.5,
+    fovMax: 90,
+    fovSpeed: 38,
+    fovKickLaunch: 11,
+    fovKickAccel: 0.6,
     accelThreshold: 4,
-    fovKickMax: 8,
+    fovKickMax: 10,
     kickDecay: 1.6,
     minClearance: 1.5,
     orbitReturn: 3,
@@ -550,12 +557,12 @@ export const config = {
     turnSwing: 5,
     swingMax: 2.5,
     fovMin: 60,
-    fovMax: 75,
-    fovSpeed: 26,
-    fovKickLaunch: 9,
-    fovKickAccel: 0.5,
+    fovMax: 90,
+    fovSpeed: 38,
+    fovKickLaunch: 11,
+    fovKickAccel: 0.6,
     accelThreshold: 4,
-    fovKickMax: 8,
+    fovKickMax: 10,
     kickDecay: 1.6,
     minClearance: 1.2,
     orbitReturn: 3,
@@ -567,6 +574,46 @@ export const config = {
     shallowColor: '#1fb5b0',
     foamAmount: 0.6,
     sunSpecular: 1.0,
+    /** small-scale procedural surface detail (speed cue): ripple normal strength, ripple scale (1 = ~0.5-4 m ripples),
+     *  foam flecks, sun sparkle */
+    detail: 1.0,
+    detailScale: 1.0,
+    flecks: 0.7,
+    sparkle: 1.0,
+  },
+  /** boat / glider water effects (spray particles + foam wake) */
+  waterFx: {
+    /** global multiplier on every emission rate (0 = off) */
+    amount: 1.0,
+    /** rooster tail from the stern jet: particles/s at full speed and throttle, launch speed (x), spread */
+    roosterRate: 420,
+    roosterPower: 1.0,
+    roosterSpread: 0.35,
+    /** bow / chine side sheets: particles/s at full speed, outward speed (m/s) */
+    sheetRate: 300,
+    sheetOut: 6,
+    /** hull slam after airtime: burst size per m/s of landing speed; hard-turn spray rate (particles/s) */
+    slamBurst: 40,
+    turnRate: 260,
+    /** glider skim spray: rate multiplier */
+    gliderRate: 1.0,
+    /** foam wake: lifetime (s), width multiplier, brightness */
+    wakeLife: 5,
+    wakeWidth: 1.0,
+    wakeBrightness: 1.0,
+  },
+  /** speed cues: screen-space speed lines and the drifting world reference objects */
+  speedFx: {
+    /** the lines start at linesStartKmh and are full at linesFullKmh */
+    linesStartKmh: 60,
+    linesFullKmh: 140,
+    linesAmount: 1.0,
+    /** instanced reference objects wrapped around the camera: marker buoys, foam patches, seabirds; range (m) */
+    drifters: true,
+    markerBuoys: 56,
+    foamPatches: 90,
+    seabirds: 26,
+    range: 340,
   },
   environment: {
     sunElevationDeg: 38,
@@ -606,10 +653,12 @@ export const config = {
     /** subtle shake (togglable): rotation (deg) / position (m) at full intensity, frequency (Hz), and the weights of
      *  speed (at fovSpeed), rope tension (fraction of the max) and the boat hitting chop (vertical accel / 10 m/s^2) */
     shakeEnabled: true,
-    shakeRotDeg: 0.18,
-    shakePosM: 0.02,
-    shakeFreq: 9,
-    shakeSpeed: 0.45,
+    shakeRotDeg: 0.3,
+    shakePosM: 0.035,
+    shakeFreq: 11,
+    /** speed shake grows with speed^shakeSpeedPow (so it is nearly absent when slow and clear at 100+ km/h) */
+    shakeSpeed: 0.9,
+    shakeSpeedPow: 2,
     shakeTension: 0.25,
     shakeChop: 0.6,
   },
