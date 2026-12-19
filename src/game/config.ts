@@ -2,7 +2,7 @@
 export const config = {
   waves: {
     /** Global amplitude multiplier, 0..1.5 */
-    seaState: 1.0,
+    seaState: 0.2, // calm for now (user request); raise for rougher seas
     /** Fixed-point iterations used to invert horizontal displacement in heightAt */
     iterations: 5,
   },
