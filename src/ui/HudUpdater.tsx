@@ -17,6 +17,10 @@ export function HudUpdater() {
         simTime: world.time,
         seaState: config.waves.seaState,
         paused: config.debug.paused,
+        speedKmh: Math.round(Math.abs(world.towboat.forwardSpeed) * 3.6),
+        throttle: Math.round(world.towboat.throttle * 100) / 100,
+        steer: Math.round(world.towboat.steer * 100) / 100,
+        planing: world.towboat.planing > 0.5,
       })
       a.t = 0
       a.frames = 0

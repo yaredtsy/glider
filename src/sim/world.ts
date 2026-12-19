@@ -2,24 +2,36 @@ import { Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
 import { applyBuoyancy, buoyancyParamsFor, hullPoints, type BuoyancyParams } from './buoyancy'
 import { RigidBody } from './rigidBody'
+import { TowBoat } from './towboat'
+import { heightAt } from './waves'
 
-export interface TestBox {
+export interface Buoy {
   body: RigidBody
-  /** x width, y height, z length */
-  size: [number, number, number]
-  color: string
+  /** visual only */
+  hasFlag: boolean
   points: Vector3[]
   buoyancy: BuoyancyParams
+  /** reset pose seed */
+  home: { x: number; z: number; yaw: number }
 }
 
-const SPECS: { size: [number, number, number]; mass: number; color: string }[] = [
-  { size: [1, 0.5, 2], mass: 120, color: '#e4572e' },
-  { size: [1.2, 0.8, 3], mass: 350, color: '#f3a712' }, // tow-boat sized
-  { size: [0.6, 0.6, 0.6], mass: 40, color: '#a8c256' },
-  { size: [2, 0.4, 2], mass: 200, color: '#29b6f6' },
-  { size: [0.8, 0.8, 1.6], mass: 90, color: '#b36bd6' },
-  { size: [1.5, 0.6, 1.0], mass: 150, color: '#f06292' },
-]
+export interface Landmark {
+  x: number
+  z: number
+  radius: number
+  height: number
+  kind: 'cone' | 'rock'
+  seed: number
+}
+
+const BUOY_COUNT = 20
+const BUOY_AREA = 200 // half-extent of the scatter area (m)
+const BUOY_CLEAR = 18 // keep the spawn area clear (m)
+/** angular water damping per kg (N m s/rad/kg) */
+const BUOY_ANG_DAMP = 1.2
+/** righting torque per kg per rad (weighted keel) */
+const BUOY_RIGHTING = 12
+const BUOY_SIZE = { radius: 0.32, height: 0.9 }
 
 /** Small deterministic PRNG so resets are repeatable. */
 function mulberry32(seed: number) {
@@ -35,55 +47,72 @@ function mulberry32(seed: number) {
 const _g = new Vector3()
 const _pos = new Vector3()
 const _quat = new Quaternion()
-const _euler = new Vector3()
-const AXIS_X = new Vector3(1, 0, 0)
 const AXIS_Y = new Vector3(0, 1, 0)
-const AXIS_Z = new Vector3(0, 0, 1)
-const _q2 = new Quaternion()
+const _up = new Vector3()
 
 export class World {
   time = 0
-  boxes: TestBox[] = []
+  towboat = new TowBoat()
+  buoys: Buoy[] = []
+  /** Static scenery for orientation (no physics). */
+  landmarks: Landmark[] = []
 
   constructor() {
-    for (const s of SPECS) {
-      const [w, h, l] = s.size
-      const body = new RigidBody(s.mass, RigidBody.boxInertia(s.mass, w, h, l))
-      const points = hullPoints(w, l, -h / 2)
-      this.boxes.push({
+    const rnd = mulberry32(2024)
+    while (this.buoys.length < BUOY_COUNT) {
+      const x = (rnd() * 2 - 1) * BUOY_AREA
+      const z = (rnd() * 2 - 1) * BUOY_AREA
+      if (Math.hypot(x, z) < BUOY_CLEAR) continue
+      const mass = 40 + rnd() * 20
+      const points = hullPoints(BUOY_SIZE.radius * 2.6, BUOY_SIZE.radius * 2.6, -BUOY_SIZE.height / 2)
+      const body = new RigidBody(mass, RigidBody.boxInertia(mass, 0.7, BUOY_SIZE.height, 0.7).multiplyScalar(1.5))
+      this.buoys.push({
         body,
-        size: s.size,
-        color: s.color,
+        hasFlag: rnd() < 0.4,
         points,
-        buoyancy: buoyancyParamsFor(s.mass, points.length, config.buoyancy, config.sim.gravity),
+        buoyancy: buoyancyParamsFor(mass, points.length, config.buoyancy, config.sim.gravity),
+        home: { x, z, yaw: rnd() * Math.PI * 2 },
+      })
+    }
+    // Large far-off landmarks, spread around the compass.
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + rnd() * 0.5
+      const dist = 330 + rnd() * 180
+      this.landmarks.push({
+        x: Math.cos(ang) * dist,
+        z: Math.sin(ang) * dist,
+        radius: 35 + rnd() * 45,
+        height: 30 + rnd() * 60,
+        kind: i % 2 === 0 ? 'cone' : 'rock',
+        seed: rnd(),
       })
     }
     this.reset()
   }
 
   reset() {
-    const rnd = mulberry32(1234)
     this.time = 0
-    this.boxes.forEach((b, i) => {
-      const ang = (i / this.boxes.length) * Math.PI * 2 + rnd() * 0.8
-      const r = 6 + rnd() * 19
-      _pos.set(Math.cos(ang) * r, 2 + rnd() * 2, Math.sin(ang) * r)
-      _euler.set((rnd() - 0.5) * 0.9, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.9)
-      _quat.setFromAxisAngle(AXIS_Y, _euler.y)
-      _quat.multiply(_q2.setFromAxisAngle(AXIS_X, _euler.x))
-      _quat.multiply(_q2.setFromAxisAngle(AXIS_Z, _euler.z))
+    this.towboat.reset()
+    for (const b of this.buoys) {
+      _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
+      _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
       b.body.reset(_pos, _quat)
-    })
+    }
   }
 
   step(dt: number) {
     const g = config.sim.gravity
-    for (const b of this.boxes) {
+    this.towboat.step(dt, this.time)
+    for (const b of this.buoys) {
       // buoyancy params depend on tunables; recompute so leva changes apply live
       b.buoyancy = buoyancyParamsFor(b.body.mass, b.points.length, config.buoyancy, g, b.buoyancy)
       _g.set(0, -b.body.mass * g, 0)
       b.body.addForce(_g)
       applyBuoyancy(b.body, b.points, b.buoyancy, this.time)
+      // weighted keel: righting torque toward upright (up x worldUp)
+      _up.set(0, 1, 0).applyQuaternion(b.body.quat)
+      b.body.addTorque(_g.crossVectors(_up, AXIS_Y).multiplyScalar(BUOY_RIGHTING * b.body.mass))
+      b.body.addTorque(_g.copy(b.body.angVel).multiplyScalar(-BUOY_ANG_DAMP * b.body.mass))
       b.body.integrate(dt)
     }
     this.time += dt

@@ -2,15 +2,20 @@ import { Canvas } from '@react-three/fiber'
 import { config } from './game/config'
 import { DebugPanel } from './game/DebugPanel'
 import { input } from './game/input'
+import { useGame } from './game/store'
 import { SimRunner } from './game/SimRunner'
 import { CameraRig } from './render/CameraRig'
 import { Environment } from './render/Environment'
 import { Ocean } from './render/Ocean'
-import { TestBoxes } from './render/TestBoxes'
+import { Buoys } from './render/Buoys'
+import { Landmarks } from './render/Landmarks'
+import { TowBoatMesh } from './render/TowBoatMesh'
+import { WaterFx } from './render/WaterFx'
 import { Hud } from './ui/Hud'
 import { HudUpdater } from './ui/HudUpdater'
 
 export default function App() {
+  const cameraMode = useGame((s) => s.cameraMode)
   return (
     <>
       <Canvas
@@ -26,8 +31,11 @@ export default function App() {
         <SimRunner />
         <Environment />
         <Ocean />
-        <TestBoxes />
-        <CameraRig mode="debug" />
+        <Landmarks />
+        <Buoys />
+        <TowBoatMesh />
+        <WaterFx />
+        <CameraRig mode={cameraMode} />
         <HudUpdater />
       </Canvas>
       <Hud />

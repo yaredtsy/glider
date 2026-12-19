@@ -1,4 +1,11 @@
-/** Keyboard / mouse / wheel singleton. Call `input.endFrame()` once per rendered frame. */
+/**
+ * Keyboard / mouse / wheel singleton.
+ * - Held keys / axes are read every sim step.
+ * - Press/release edges stay visible until a sim step consumes them: call `input.endStep()` after each
+ *   sim step, so the first step after a press sees it exactly once (a frame with zero steps cannot lose it).
+ * - Frame-level hotkeys use `consumePressed(code)`.
+ * - `input.endFrame()` clears per-frame wheel only; mouse deltas are consumed with `takeMouse()`.
+ */
 class Input {
   private held = new Set<string>()
   private pressed = new Set<string>()
@@ -6,6 +13,8 @@ class Input {
   mouseDX = 0
   mouseDY = 0
   wheel = 0
+  /** right mouse button held (chase-camera orbit) */
+  rightDown = false
   locked = false
   /** Click-to-lock is only active when the current camera mode wants raw mouse look. */
   pointerLockEnabled = false
@@ -25,11 +34,27 @@ class Input {
     return (this.held.has(pos) ? 1 : 0) - (this.held.has(neg) ? 1 : 0)
   }
 
-  endFrame() {
-    this.pressed.clear()
-    this.released.clear()
+  /** True once if `code` was pressed since the last consume (frame-level hotkeys). */
+  consumePressed(code: string) {
+    return this.pressed.delete(code)
+  }
+
+  /** Read and zero the accumulated mouse delta (while locked or right button held). */
+  takeMouse(out: { x: number; y: number }) {
+    out.x = this.mouseDX
+    out.y = this.mouseDY
     this.mouseDX = 0
     this.mouseDY = 0
+  }
+
+  /** Call after every sim step: edges are only visible to one step. */
+  endStep() {
+    this.pressed.clear()
+    this.released.clear()
+  }
+
+  /** Call once per rendered frame. */
+  endFrame() {
     this.wheel = 0
   }
 
@@ -46,7 +71,7 @@ class Input {
       this.released.add(e.code)
     }
     const onMove = (e: MouseEvent) => {
-      if (this.locked) {
+      if (this.locked || this.rightDown) {
         this.mouseDX += e.movementX
         this.mouseDY += e.movementY
       }
@@ -57,7 +82,17 @@ class Input {
     const onLockChange = () => {
       this.locked = document.pointerLockElement === this.target
     }
-    const onBlur = () => this.held.clear()
+    const onDown = (e: MouseEvent) => {
+      if (e.button === 2) this.rightDown = true
+    }
+    const onUp = (e: MouseEvent) => {
+      if (e.button === 2) this.rightDown = false
+    }
+    const onContext = (e: Event) => e.preventDefault()
+    const onBlur = () => {
+      this.held.clear()
+      this.rightDown = false
+    }
     const onClick = () => {
       if (this.pointerLockEnabled && !this.locked) this.target?.requestPointerLock?.()
     }
@@ -65,6 +100,9 @@ class Input {
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
     window.addEventListener('mousemove', onMove)
+    el.addEventListener('mousedown', onDown)
+    window.addEventListener('mouseup', onUp)
+    el.addEventListener('contextmenu', onContext)
     el.addEventListener('wheel', onWheel, { passive: true })
     el.addEventListener('click', onClick)
     document.addEventListener('pointerlockchange', onLockChange)
@@ -73,6 +111,9 @@ class Input {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('mousemove', onMove)
+      el.removeEventListener('mousedown', onDown)
+      window.removeEventListener('mouseup', onUp)
+      el.removeEventListener('contextmenu', onContext)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('click', onClick)
       document.removeEventListener('pointerlockchange', onLockChange)
