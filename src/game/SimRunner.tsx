@@ -11,6 +11,8 @@ export function SimRunner() {
   useFrame((_, delta) => {
     if (input.consumePressed('KeyP')) loop.togglePause()
     if (input.consumePressed('KeyR')) world.reset()
+    if (input.consumePressed('KeyG')) world.rider.toggleFold()
+    if (input.consumePressed('KeyH')) world.rider.togglePose()
     if (input.consumePressed('KeyC')) useGame.getState().cycleCamera()
     if (input.consumePressed('Backquote')) config.debug.showLeva = !config.debug.showLeva
     const n = loop.advance(delta, (dt) => {

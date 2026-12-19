@@ -1,0 +1,131 @@
+import { MathUtils, Vector3 } from 'three'
+import { config } from '../game/config'
+import type { TowBoat } from './towboat'
+
+export type RiderMode = 'onBoard'
+
+const DEG = Math.PI / 180
+const clamp = MathUtils.clamp
+const smooth01 = (x: number) => {
+  const t = clamp(x, 0, 1)
+  return t * t * (3 - 2 * t)
+}
+const approach = (cur: number, target: number, rate: number, dt: number) => {
+  const d = target - cur
+  const m = rate * dt
+  return Math.abs(d) <= m ? target : cur + Math.sign(d) * m
+}
+const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
+
+const _v = new Vector3()
+const _l = new Vector3()
+
+/**
+ * Rider + glider state. Glider frame: forward -Z, up +Y (the open glider's flight frame), origin at the
+ * rider's hips. Phase 5 drives `foldTarget`, `poseTarget`, `lean` and replaces the on-board transform.
+ */
+export class RiderState {
+  mode: RiderMode = 'onBoard'
+  /** 0 = packed, 1 = open */
+  fold = 0
+  foldTarget = 0
+  /** 0 = standing upright, 1 = prone flight */
+  pose = 0
+  poseTarget = 0
+  /** -1..1 leg swing (+ = feet to the right) */
+  lean = 0
+  /** reaction lean (rad). Fwd: + = leans forward. Side: + = leans right. */
+  bodyLeanFwd = 0
+  bodyLeanSide = 0
+  /** knee flex (rad), extra bend from vertical bumps */
+  kneeFlex = 0
+
+  /** Attachment points in the glider frame (Phase 4: rope clips to mountPoint). */
+  readonly mountPoint = new Vector3()
+  readonly gripLeft = new Vector3()
+  readonly gripRight = new Vector3()
+
+  private prevFwd = 0
+  private prevVy = 0
+  private primed = false
+
+  constructor() {
+    this.updateAttachments()
+  }
+
+  reset() {
+    this.fold = this.foldTarget = 0
+    this.pose = this.poseTarget = 0
+    this.lean = 0
+    this.bodyLeanFwd = this.bodyLeanSide = this.kneeFlex = 0
+    this.primed = false
+    this.updateAttachments()
+  }
+
+  /** Eased pose used for visuals and grip blending. */
+  get poseEased() {
+    return smooth01(this.pose)
+  }
+
+  toggleFold() {
+    this.foldTarget = this.foldTarget > 0.5 ? 0 : 1
+  }
+  togglePose() {
+    this.poseTarget = this.poseTarget > 0.5 ? 0 : 1
+  }
+
+  /** Current grip points (glider frame) for the blended arm pose. */
+  private updateAttachments() {
+    const r = config.rider
+    const e = this.poseEased
+    this.mountPoint.fromArray(r.mountPoint)
+    this.gripLeft.set(
+      MathUtils.lerp(r.gripStand[0][0], r.gripProne[0][0], e),
+      MathUtils.lerp(r.gripStand[0][1], r.gripProne[0][1], e),
+      MathUtils.lerp(r.gripStand[0][2], r.gripProne[0][2], e),
+    )
+    this.gripRight.set(
+      MathUtils.lerp(r.gripStand[1][0], r.gripProne[1][0], e),
+      MathUtils.lerp(r.gripStand[1][1], r.gripProne[1][1], e),
+      MathUtils.lerp(r.gripStand[1][2], r.gripProne[1][2], e),
+    )
+  }
+
+  step(dt: number, boat: TowBoat) {
+    const r = config.rider
+    const pv = config.glider.preview
+
+    // fold / pose animation
+    this.fold = approach(this.fold, this.foldTarget, 1 / Math.max(0.05, config.glider.foldTime), dt)
+    this.pose = approach(this.pose, this.poseTarget, 1 / Math.max(0.05, r.poseTime), dt)
+    if (pv.foldOverride >= 0) this.fold = clamp(pv.foldOverride, 0, 1)
+    if (pv.poseOverride >= 0) this.pose = clamp(pv.poseOverride, 0, 1)
+    const leanTarget = pv.useLeanOverride ? clamp(pv.leanOverride, -1, 1) : 0
+    this.lean += (leanTarget - this.lean) * damp(r.leanRate, dt)
+
+    // on-board reactions from the boat's acceleration and yaw rate
+    const b = boat.body
+    b.worldToLocalDir(_v.copy(b.vel), _l)
+    const fwd = -_l.z
+    if (!this.primed) {
+      this.prevFwd = fwd
+      this.prevVy = b.vel.y
+      this.primed = true
+    }
+    const aFwd = (fwd - this.prevFwd) / dt
+    const aVert = (b.vel.y - this.prevVy) / dt
+    this.prevFwd = fwd
+    this.prevVy = b.vel.y
+    const maxLean = r.leanMaxDeg * DEG
+    // back under acceleration (lean forward is +), into the turn (toward the centre)
+    const tFwd = clamp(-aFwd * r.leanAccelDegPerMs2 * DEG, -maxLean, maxLean)
+    const tSide = clamp(-boat.yawRate * fwd * r.leanTurnDegPerMs2 * DEG, -maxLean, maxLean)
+    const tKnee = clamp(aVert * r.kneeDegPerMs2 * DEG, -0.3 * r.kneeMaxDeg * DEG, r.kneeMaxDeg * DEG)
+    const k = damp(r.reactRate, dt)
+    this.bodyLeanFwd += (tFwd - this.bodyLeanFwd) * k
+    this.bodyLeanSide += (tSide - this.bodyLeanSide) * k
+    this.kneeFlex += (tKnee - this.kneeFlex) * damp(r.reactRate * 1.6, dt)
+
+    this.updateAttachments()
+  }
+}

@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
 import { applyBuoyancy, buoyancyParamsFor, hullPoints, type BuoyancyParams } from './buoyancy'
 import { RigidBody } from './rigidBody'
+import { RiderState } from './rider'
 import { TowBoat } from './towboat'
 import { heightAt } from './waves'
 
@@ -53,6 +54,7 @@ const _up = new Vector3()
 export class World {
   time = 0
   towboat = new TowBoat()
+  rider = new RiderState()
   buoys: Buoy[] = []
   /** Static scenery for orientation (no physics). */
   landmarks: Landmark[] = []
@@ -93,6 +95,7 @@ export class World {
   reset() {
     this.time = 0
     this.towboat.reset()
+    this.rider.reset()
     for (const b of this.buoys) {
       _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
       _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
@@ -103,6 +106,7 @@ export class World {
   step(dt: number) {
     const g = config.sim.gravity
     this.towboat.step(dt, this.time)
+    this.rider.step(dt, this.towboat)
     for (const b of this.buoys) {
       // buoyancy params depend on tunables; recompute so leva changes apply live
       b.buoyancy = buoyancyParamsFor(b.body.mass, b.points.length, config.buoyancy, g, b.buoyancy)

@@ -197,7 +197,7 @@ export function TowBoatMesh() {
     <group ref={group}>
       {/* hull */}
       <mesh geometry={hull} castShadow>
-        <meshPhysicalMaterial vertexColors roughness={0.3} metalness={0.05} clearcoat={0.7} clearcoatRoughness={0.2} />
+        <meshPhysicalMaterial vertexColors roughness={0.4} metalness={0.05} clearcoat={0.5} clearcoatRoughness={0.3} />
       </mesh>
       {trims.map((t, i) => (
         <mesh key={i} geometry={t.g}>
@@ -236,7 +236,7 @@ export function TowBoatMesh() {
       {/* winch dome + cable guide ring */}
       <mesh position={[0, deckAt(0.9) - 0.05, 0.9]}>
         <sphereGeometry args={[0.34, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        <meshStandardMaterial color="#26292e" roughness={0.45} metalness={0.5} />
+        <meshStandardMaterial color="#4a525c" roughness={0.5} metalness={0.35} />
       </mesh>
       <mesh position={[wp.x, wp.y + 0.07, wp.z + 0.04]}>
         <torusGeometry args={[0.1, 0.022, 8, 20]} />
@@ -244,14 +244,14 @@ export function TowBoatMesh() {
       </mesh>
       <mesh position={[0, wp.y + 0.03, wp.z - 0.1]} rotation={[0.9, 0, 0]}>
         <boxGeometry args={[0.16, 0.05, 0.3]} />
-        <meshStandardMaterial color="#26292e" roughness={0.45} metalness={0.5} />
+        <meshStandardMaterial color="#4a525c" roughness={0.5} metalness={0.35} />
       </mesh>
 
       {/* water-jet nozzle: yaw follows the smoothed steer */}
       <group ref={nozzle} position={[np.x, np.y, np.z - 0.05]}>
         <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.12]}>
           <cylinderGeometry args={[0.1, 0.15, 0.3, 16]} />
-          <meshStandardMaterial color="#202226" roughness={0.4} metalness={0.6} />
+          <meshStandardMaterial color="#454c56" roughness={0.45} metalness={0.4} />
         </mesh>
       </group>
 

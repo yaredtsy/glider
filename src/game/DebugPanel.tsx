@@ -68,6 +68,54 @@ export function DebugPanel() {
       lean: { min: 0, max: 200, step: 0.5 },
     }),
   )
+  useControls('Glider preview', () => {
+    const f = config.glider.fold
+    const deg = { min: -180, max: 180, step: 0.5 }
+    const del = { min: 0, max: 0.8, step: 0.01 }
+    return Object.assign(
+      {},
+      bind(config.glider.preview, {
+        foldOverride: { min: -1, max: 1, step: 0.01 },
+        poseOverride: { min: -1, max: 1, step: 0.01 },
+        useLeanOverride: {},
+        leanOverride: { min: -1, max: 1, step: 0.01 },
+      }),
+      bind(config.glider, { foldTime: { min: 0.1, max: 4, step: 0.05 } }),
+      bind(f, {
+        shoulderClosedDeg: deg,
+        shoulderOpenDeg: deg,
+        midClosedDeg: deg,
+        midOpenDeg: deg,
+        tipClosedDeg: deg,
+        tipOpenDeg: deg,
+        shoulderSweepClosedDeg: deg,
+        shoulderSweepOpenDeg: deg,
+        midSweepClosedDeg: deg,
+        midSweepOpenDeg: deg,
+        tipSweepClosedDeg: deg,
+        tipSweepOpenDeg: deg,
+        shoulderDelay: del,
+        midDelay: del,
+        tipDelay: del,
+        overshoot: { min: 0, max: 0.3, step: 0.005 },
+      }),
+    ) as never
+  })
+  useControls('Rider', () =>
+    bind(config.rider, {
+      proneHipHeight: { min: 0.8, max: 3, step: 0.05 },
+      maxLegSwingDeg: { min: 0, max: 60, step: 0.5 },
+      torsoTwistDeg: { min: 0, max: 30, step: 0.5 },
+      poseTime: { min: 0.1, max: 4, step: 0.05 },
+      leanRate: { min: 1, max: 30, step: 0.5 },
+      leanAccelDegPerMs2: { min: 0, max: 3, step: 0.05 },
+      leanTurnDegPerMs2: { min: 0, max: 3, step: 0.05 },
+      leanMaxDeg: { min: 0, max: 25, step: 0.5 },
+      reactRate: { min: 0.5, max: 20, step: 0.1 },
+      kneeDegPerMs2: { min: 0, max: 5, step: 0.1 },
+      kneeMaxDeg: { min: 0, max: 45, step: 0.5 },
+    }),
+  )
   useControls('Chase camera', () =>
     bind(config.followCam, {
       distance: { min: 3, max: 30, step: 0.1 },
@@ -97,6 +145,7 @@ export function DebugPanel() {
       sunAzimuthDeg: { min: 0, max: 360, step: 1 },
       fogColor: {},
       fogDensity: { min: 0, max: 0.01, step: 0.0001 },
+      envIntensity: { min: 0, max: 2, step: 0.01 },
     }),
   )
   useControls('Debug', () => bind(config.debug, { paused: {} }))

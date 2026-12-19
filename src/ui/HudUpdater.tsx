@@ -21,6 +21,7 @@ export function HudUpdater() {
         throttle: Math.round(world.towboat.throttle * 100) / 100,
         steer: Math.round(world.towboat.steer * 100) / 100,
         planing: world.towboat.planing > 0.5,
+        wingFold: Math.round(world.rider.fold * 100) / 100,
       })
       a.t = 0
       a.frames = 0

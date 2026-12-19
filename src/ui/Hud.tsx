@@ -73,6 +73,8 @@ export function Hud() {
   const throttle = useHud((s) => s.throttle)
   const steer = useHud((s) => s.steer)
   const planing = useHud((s) => s.planing)
+  const wingFold = useHud((s) => s.wingFold)
+  const wings = wingFold < 0.02 ? 'PACKED' : wingFold > 0.98 ? 'OPEN' : `${Math.round(wingFold * 100)}%`
   return (
     <>
       <div style={{ ...base, top: 10, left: 14, fontSize: 12, letterSpacing: '.06em', color: '#cfe3f1', opacity: 0.75, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
@@ -108,10 +110,22 @@ export function Hud() {
         >
           Planing
         </div>
+        <div
+          style={{
+            ...label,
+            padding: '6px 12px',
+            borderRadius: 999,
+            border: `1px solid ${wingFold > 0.98 ? 'rgba(51,214,255,.7)' : 'rgba(255,255,255,.12)'}`,
+            color: wingFold > 0.98 ? '#33d6ff' : wingFold > 0.02 ? '#cfe3f1' : '#5d7a8e',
+            transition: 'all .2s',
+          }}
+        >
+          Wings: {wings}
+        </div>
       </div>
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S throttle · A/D steer · C camera · R reset · P pause · ` debug
+        W/S throttle · A/D steer · G wings · H pose (preview) · C camera · R reset · P pause · ` debug
       </div>
     </>
   )

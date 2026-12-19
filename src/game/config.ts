@@ -71,11 +71,82 @@ export const config = {
     /** roll torque per (yawRate * speed); banks into the turn */
     lean: 20,
   },
+  rider: {
+    /** prone preview: hip height above the plate (m) so the wings clear the boat */
+    proneHipHeight: 1.5,
+    /** leg swing at lean = +-1 (deg) */
+    maxLegSwingDeg: 30,
+    /** opposite torso counter-twist at lean = +-1 (deg) */
+    torsoTwistDeg: 8,
+    /** seconds for the pose to blend standing <-> prone */
+    poseTime: 0.9,
+    /** lean input smoothing (1/s) */
+    leanRate: 8,
+    /** on-board reaction: deg of back-lean per m/s^2 of forward acceleration */
+    leanAccelDegPerMs2: 0.7,
+    /** on-board reaction: deg of side-lean per m/s^2 of centripetal acceleration */
+    leanTurnDegPerMs2: 0.9,
+    /** max reaction lean (deg) */
+    leanMaxDeg: 9,
+    /** smoothing of the reactions (1/s) */
+    reactRate: 5,
+    /** knee flex (deg) per m/s^2 of vertical boat acceleration, max (deg) */
+    kneeDegPerMs2: 1.2,
+    kneeMaxDeg: 22,
+    /** local points in the glider frame (forward -Z, up +Y, origin at the rider's hips) */
+    mountPoint: [0, 0.375, -0.45] as [number, number, number],
+    /** hand grips in the glider frame, [left, right], standing and prone arm poses */
+    gripStand: [[-0.27, -0.42, -0.22], [0.27, -0.42, -0.22]] as [number, number, number][],
+    gripProne: [[-0.24, -0.1, -1.06], [0.24, -0.1, -1.06]] as [number, number, number][],
+  },
+  glider: {
+    /** seconds for the wings to go from packed to fully open */
+    foldTime: 0.8,
+    fold: {
+      /** hinge angles (deg), chordwise axis, positive = tip up. mid/tip are relative to their parent panel */
+      shoulderClosedDeg: 42,
+      shoulderOpenDeg: 3,
+      midClosedDeg: -132,
+      midOpenDeg: 0,
+      tipClosedDeg: -8,
+      tipOpenDeg: 0,
+      /** in-plane sweep-back (deg) */
+      shoulderSweepClosedDeg: 0,
+      shoulderSweepOpenDeg: 0,
+      midSweepClosedDeg: 12,
+      midSweepOpenDeg: 0,
+      tipSweepClosedDeg: 18,
+      tipSweepOpenDeg: 0,
+      /** stagger: fraction of the fold travel each joint waits before starting */
+      shoulderDelay: 0,
+      midDelay: 0.15,
+      tipDelay: 0.3,
+      /** snap-lock overshoot as a fraction of the joint travel */
+      overshoot: 0.08,
+    },
+    /** panel outlines (right side), [span x, chord-forward y] in meters, for each hinge frame */
+    panels: {
+      inner: [[0, 0.42], [0.4, 0.17], [0.4, -0.34], [0, -0.43]] as [number, number][],
+      mid: [[0, 0.17], [0.35, 0.0], [0.35, -0.3], [0, -0.34]] as [number, number][],
+      tip: [[0, 0.0], [0.34, -0.27], [0, -0.3]] as [number, number][],
+      /** hinge offsets from the parent's outer edge (gap) and the root hinge x */
+      gap: 0.02,
+      rootX: 0.09,
+    },
+    preview: {
+      /** -1 = off, else 0..1 */
+      foldOverride: -1,
+      /** -1 = off, else 0..1 */
+      poseOverride: -1,
+      useLeanOverride: false,
+      leanOverride: 0,
+    },
+  },
   followCam: {
-    distance: 9,
-    height: 3.5,
-    lookAhead: 6,
-    lookHeight: 1.2,
+    distance: 10.5,
+    height: 3.9,
+    lookAhead: 4.5,
+    lookHeight: 1.6,
     /** yaw follow stiffness (1/s) */
     yawFollow: 3.5,
     /** vertical anchor smoothing (1/s) */
@@ -100,6 +171,8 @@ export const config = {
     sunAzimuthDeg: 140,
     fogColor: '#bcd9ea',
     fogDensity: 0.0035,
+    /** sky-derived reflection map strength for metals */
+    envIntensity: 0.75,
   },
   camera: {
     debugStart: [25, 12, 25] as [number, number, number],

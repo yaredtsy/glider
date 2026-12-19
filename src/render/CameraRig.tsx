@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, type ElementRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three'
@@ -8,11 +8,15 @@ import { loop } from '../game/loop'
 import type { CameraMode } from '../game/store'
 import { heightAt } from '../sim/waves'
 import { world } from '../sim/world'
+import { riderView } from './riderView'
 
 const _pos = new Vector3()
 const _fwd = new Vector3()
 const _q = new Quaternion()
 const _look = new Vector3()
+const _delta = new Vector3()
+/** inspect start offset, in the rider's frame: right, up, forward (three-quarter front view, ~4 m) */
+const INSPECT_OFFSET = { right: 2.4, up: 0.7, forward: 3.0 }
 const _mouse = { x: 0, y: 0 }
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -25,8 +29,9 @@ const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
  * Debug is a free orbit camera. `C` toggles (see SimRunner).
  */
 export function CameraRig({ mode }: { mode: CameraMode }) {
+  const controls = useRef<ElementRef<typeof OrbitControls>>(null)
   const st = useMemo(
-    () => ({ yaw: 0, init: false, anchorY: 0, orbitYaw: 0, orbitPitch: 0, fov: 60, lastMode: '' as CameraMode | '' }),
+    () => ({ yaw: 0, init: false, anchorY: 0, orbitYaw: 0, orbitPitch: 0, fov: 60, lastMode: '' as CameraMode | '', inspectInit: false }),
     [],
   )
 
@@ -44,6 +49,38 @@ export function CameraRig({ mode }: { mode: CameraMode }) {
   useFrame(({ camera }, rawDt) => {
     input.takeMouse(_mouse) // always drain so deltas never pile up
     const cam = camera as PerspectiveCamera
+    if (mode === 'inspect') {
+      const ctl = controls.current
+      if (ctl) {
+        const c = riderView.chest
+        if (!st.inspectInit) {
+          // start three-quarter front: ahead of the rider (forward = heading) and to the right
+          const rx = -riderView.fz // right vector of the heading (fx, fz)
+          const rz = riderView.fx
+          camera.position.set(
+            c.x + riderView.fx * INSPECT_OFFSET.forward + rx * INSPECT_OFFSET.right,
+            c.y + INSPECT_OFFSET.up,
+            c.z + riderView.fz * INSPECT_OFFSET.forward + rz * INSPECT_OFFSET.right,
+          )
+          ctl.target.copy(c)
+          st.inspectInit = true
+        } else {
+          // follow the rider: move target and camera by the same delta so the user's offset is preserved
+          _delta.subVectors(c, ctl.target)
+          camera.position.add(_delta)
+          ctl.target.copy(c)
+        }
+        ctl.update()
+      }
+      if (st.lastMode !== mode && cam.fov !== 60) {
+        cam.fov = 60
+        cam.updateProjectionMatrix()
+      }
+      st.lastMode = mode
+      st.init = false
+      return
+    }
+    st.inspectInit = false
     if (mode !== 'chase') {
       if (st.lastMode !== mode && cam.fov !== 60) {
         cam.fov = 60
@@ -112,8 +149,11 @@ export function CameraRig({ mode }: { mode: CameraMode }) {
     }
   })
 
+  if (mode === 'inspect') {
+    return <OrbitControls key="inspect" ref={controls} makeDefault minDistance={1} maxDistance={30} enableDamping={false} />
+  }
   if (mode === 'debug') {
-    return <OrbitControls makeDefault target={debugTarget} maxPolarAngle={Math.PI / 2 - 0.02} minDistance={2} maxDistance={400} />
+    return <OrbitControls key="debug" makeDefault target={debugTarget} maxPolarAngle={Math.PI / 2 - 0.02} minDistance={2} maxDistance={400} />
   }
   return null
 }
