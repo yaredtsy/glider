@@ -75,6 +75,48 @@ export function DebugPanel() {
       lean: { min: 0, max: 200, step: 0.5 },
     }),
   )
+  useControls('Tow boat: ballast', () =>
+    bind(config.towboat.ballast, {
+      mass: { min: 0, max: 2000, step: 10 },
+      floodRate: { min: 0.02, max: 1, step: 0.01 },
+      blowRate: { min: 0.02, max: 2, step: 0.01 },
+      surfaceBlowRate: { min: 0, max: 1, step: 0.01 },
+      holdKp: { min: 0, max: 0.3, step: 0.005 },
+      holdKd: { min: 0, max: 0.6, step: 0.005 },
+      holdKi: { min: 0, max: 0.1, step: 0.001 },
+    }),
+  )
+  useControls('Tow boat: dive', () =>
+    bind(config.towboat.dive, {
+      maxDepth: { min: 2, max: 30, step: 0.5 },
+      floorBand: { min: 0.2, max: 5, step: 0.1 },
+      deepStart: { min: 0, max: 0.6, step: 0.01 },
+      deepRamp: { min: 0.05, max: 1.5, step: 0.01 },
+      deepMinFill: { min: 0.02, max: 1, step: 0.01 },
+      surfaceDepth: { min: 0, max: 0.6, step: 0.01 },
+      dragForwardSub: { min: 10, max: 500, step: 1 },
+      dragVerticalSub: { min: 50, max: 3000, step: 10 },
+      centreOfBuoyancyY: { min: -0.3, max: 0.6, step: 0.01 },
+      pitchCmdDeg: { min: 0, max: 45, step: 0.5 },
+      pitchKp: { min: 0, max: 6, step: 0.05 },
+      pitchKd: { min: 0, max: 6, step: 0.05 },
+      refSpeed: { min: 1, max: 20, step: 0.5 },
+      ascentMax: { min: 0.3, max: 8, step: 0.1 },
+    }),
+  )
+  useControls('Tow boat: dive planes', () =>
+    bind(config.towboat.planes, {
+      bowZ: { min: -1.6, max: 0, step: 0.01 },
+      sternZ: { min: 0, max: 1.8, step: 0.01 },
+      y: { min: -0.6, max: 0.4, step: 0.01 },
+      area: { min: 0, max: 1, step: 0.005 },
+      clAlpha: { min: 0.5, max: 6.3, step: 0.05 },
+      clMax: { min: 0.2, max: 1.6, step: 0.05 },
+      maxDeg: { min: 5, max: 45, step: 0.5 },
+      rate: { min: 0.2, max: 6, step: 0.05 },
+      wetRamp: { min: 0.02, max: 1, step: 0.01 },
+    }),
+  )
   useControls('Glider preview', () => {
     const f = config.glider.fold
     const del = { min: 0, max: 0.8, step: 0.01 }

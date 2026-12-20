@@ -12,6 +12,9 @@ export interface HudState {
   throttle: number
   steer: number
   planing: boolean
+  /** boat depth below the surface (m) and ballast fill (%) */
+  boatDepth: number
+  ballastPct: number
   /** wing fold 0..1 */
   wingFold: number
   /** towline */
@@ -55,6 +58,8 @@ export const useHud = create<HudState>((set) => ({
   throttle: 0,
   steer: 0,
   planing: false,
+  boatDepth: 0,
+  ballastPct: 0,
   wingFold: 0,
   towMode: 'docked',
   ropeLength: 0,

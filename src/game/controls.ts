@@ -2,11 +2,22 @@ import { input } from './input'
 import type { PlayerInput } from './stateMachine'
 
 /**
- * THE single place that maps input devices to game intent (user-specified, PLAN 4.7).
+ * Throttle key. Default Shift (left or right). Not Ctrl: Ctrl+W closes the browser tab and a page cannot block that,
+ * and W is the glider's pitch key. To use Ctrl anyway, change this one constant (and THROTTLE_KEY_ALT).
+ */
+export const THROTTLE_KEY = 'ShiftLeft'
+export const THROTTLE_KEY_ALT = 'ShiftRight'
+/** Brake / reverse key (the old Down arrow, which now dives). */
+export const BRAKE_KEY = 'KeyX'
+
+/**
+ * THE single place that maps input devices to game intent (user-specified, PLAN 4.7, DIVE_PLAN decisions).
  *
  *   Glider      W / S   pitch up / down          A / D   lean + turn left / right
- *   Tow boat    Up (hold) accelerate, release = throttle falls off and the boat coasts; Down brake / reverse
+ *   Tow boat    Shift (hold) accelerate, release = throttle falls off and the boat coasts     X  brake / reverse
  *               Left / Right  steer
+ *               Down  dive (floods the ballast, pitches the dive planes down)
+ *               Up    climb / surface (blows the ballast, pitches up). On the surface Up does nothing.
  *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
  *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)
  *   C camera · R reset · P pause · ` debug panel
@@ -17,7 +28,9 @@ import type { PlayerInput } from './stateMachine'
 export function readPlayerInput(out: PlayerInput) {
   out.pitch = input.axis('KeyW', 'KeyS')
   out.roll = input.axis('KeyD', 'KeyA')
-  out.leverDir = input.axis('ArrowUp', 'ArrowDown')
+  const throttleHeld = input.isDown(THROTTLE_KEY) || input.isDown(THROTTLE_KEY_ALT)
+  out.leverDir = (throttleHeld ? 1 : 0) - (input.isDown(BRAKE_KEY) ? 1 : 0)
+  out.depthCmd = input.axis('ArrowUp', 'ArrowDown')
   out.steer = input.axis('ArrowRight', 'ArrowLeft')
   out.winch = input.axis('KeyQ', 'KeyE')
   out.action = input.wasPressed('Space')
