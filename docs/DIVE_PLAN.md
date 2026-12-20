@@ -117,6 +117,22 @@ that exists now changes.
   fringe rather than flat facets, there is no under facet, the plates hang as a curtain at dive 0.5,
   and the tucked arms show from below.
 
+- Stage 2 done (boat dives, ballast, planes, soft floor; see `towboat.test`/`boatDive.test`).
+- Stage 3 done (physics only, `riderDive.test.ts`, 127 tests). Delivered: the medium blends from air to water over a 0.3 m band
+  (`config.glider.underwater`), sampled at the dive planes (0.35 m below the centre) for the wing forces and at three hull points for
+  hull drag (Cd 0.3 x 0.12 m2 forward, cross-flow 1.0 x 0.6 m2) and buoyancy (1.03 x weight); the wing area and the torque authority
+  follow the dive pose (3.6 x 1.4 m2 -> 0.08 m2); angular damping in water is capped (`dampMax`) because rho scaling would be unstable at
+  60 Hz. A folded rider (dive > 0.85) skips the planing skim, the splashdown latch and the crash tests; an open wing is unchanged
+  except a new wipeout (sink > 6 m/s with the dive on). Auto-fold: while the boat is under water (`boat.deep > 0.05`) the rider
+  folds when the time to contact < dive.time + 0.7 s or the centre is lower than 4 m. Reopen: folded, centre > 1 m above the water,
+  climbing, boat within 1 m of the surface. Breach: with the boat near the surface the pilot layer runs the altitude hold toward a high
+  target at up to 5 m/s climb (the dive planes jump the rider out). The altitude hold and the S-flare stand down while dived. The
+  soft wet rope is off for a folded rider once the boat is below 9 m/s.
+  Known issues: the folded rider hydroplanes at the surface (about 0.4 m) until the breach pilot kicks it out, a stable but odd
+  look; a breach at full boat throttle would load the rope more (the test eases the throttle to 0.4 while surfacing); the underwater
+  rider settles about at the boat depth (it can go a little deeper than the boat's soft floor); the water current is not subtracted
+  from the hull relative velocity (sea state 0.2 only so far).
+
 ## Decisions (user, 2026-12-20)
 
 **The tow boat dives too.** When the rider goes under water, the boat goes under with him and keeps
