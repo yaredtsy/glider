@@ -153,11 +153,17 @@ export class GameFlow {
     tow.winchCmd = this.state === 'TOWED' ? clamp(inp.winch, -1, 1) : 0
 
     this.stateTime += dt
-    this.canLaunch = this.state === 'RIDING' && boat.speed > c.game.launchSpeed
+    // the boat is under water ("boatUnder", the same notion as the glider's): the rider on the deck folds and may launch folded
+    const under = boat.deep > c.glider.underwater.auto.boatUnderDeep
+    this.canLaunch = this.state === 'RIDING' && boat.speed > (under ? c.game.launchSpeedUnder : c.game.launchSpeed)
     this.dockAvailable = false
 
     switch (this.state) {
       case 'RIDING': {
+        // riding under water: the rider on the deck folds into the dive pose while the boat is under and opens again once it is up
+        // (hysteresis: folds above boatUnderDeep, opens below half of it)
+        if (under) rider.diveTarget = 1
+        else if (boat.deep < 0.5 * c.glider.underwater.auto.boatUnderDeep) rider.diveTarget = 0
         if (inp.action && this.canLaunch) this.launch()
         break
       }
@@ -213,13 +219,25 @@ export class GameFlow {
     glider.dockQuat.copy(bb.quat)
   }
 
+  /**
+   * Launch. Decided from the boat alone, so it is deterministic while the boat crosses the surface: boat.deep above boatUnderDeep (the same
+   * "boat under" as the glider's) = the rider leaves FOLDED (dive pose, no jump, no wing-open sequence; autoDive reopens it once it is out
+   * of the water). Otherwise the normal launch (jump, wings open over `foldTime`, launch assist), and a dive pose left over from riding
+   * under water is opened.
+   */
   private launch() {
     const tow = this.tow
-    this.rider.foldTarget = 1
-    this.rider.poseTarget = 1
-    tow.glider.spawn(this.boat)
-    tow.attachGlider(config.game.launchSlack)
+    const folded = this.boat.deep > config.glider.underwater.auto.boatUnderDeep
+    if (!folded) {
+      this.rider.foldTarget = 1
+      this.rider.poseTarget = 1
+      this.rider.diveTarget = 0
+    }
+    tow.glider.spawn(this.boat, folded)
+    // folded under water: no slack (a slack line would be snapped taut by the hull drag, which brakes the rider at once)
+    tow.attachGlider(folded ? config.game.launchSlackFolded : config.game.launchSlack)
     tow.rope.targetLength = Math.max(tow.rope.L, config.game.launchRope)
+    if (folded) tow.rope.EAEff = config.rope.EAWet // the soft line from the first step (tow.ts keeps it while the line is short)
     this.enter('LAUNCHING')
   }
 

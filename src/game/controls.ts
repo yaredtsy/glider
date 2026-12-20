@@ -20,6 +20,8 @@ export const BRAKE_KEY = 'KeyX'
  *               Up    pitch the nose up. On the surface Up does nothing. On release the attitude is HELD (no auto-level);
  *                     out of the water nothing steers the boat (a steep fast exit is a ballistic jump). The ballast is automatic.
  *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
+ *   Under water (RIDING): the boat may dive with the rider on the deck; the rider folds into the dive pose and opens again when the boat is up.
+ *               Space then launches the rider FOLDED (no jump, no wing-open sequence) and the rope tows him under water.
  *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)
  *   C camera · R reset · P pause · ` debug panel
  *

@@ -182,8 +182,11 @@ export class Glider implements TowedBody {
     return boat.body.localToWorld(_m, out)
   }
 
-  /** Spawn at the rider's current world transform with the boat's velocity plus the jump impulse. */
-  spawn(boat: TowBoat) {
+  /**
+   * Spawn at the rider's current world transform with the boat's velocity plus the jump impulse.
+   * `folded`: an under-water launch. The rider leaves the plate already in the dive pose (wings folded, prone, dive = 1): no jump, no launch assist.
+   */
+  spawn(boat: TowBoat, folded = false) {
     this.refreshGeometry()
     const bb = boat.body
     const c = config.game
@@ -208,9 +211,20 @@ export class Glider implements TowedBody {
     this.body.reset(_p.add(_r), bb.quat)
     bb.pointVelocity(_p.copy(this.body.pos), _vp)
     this.body.vel.copy(_vp)
-    this.body.vel.y += c.jumpUp
-    _r.set(0, 0, 1).applyQuaternion(bb.quat)
-    this.body.vel.addScaledVector(_r, c.jumpBack)
+    if (!folded) {
+      this.body.vel.y += c.jumpUp
+      _r.set(0, 0, 1).applyQuaternion(bb.quat)
+      this.body.vel.addScaledVector(_r, c.jumpBack)
+    } else {
+      // leaves the plate in the dive pose: wings folded (fold 1 = the flying shape the dive planes work from), prone, dive 1
+      const rd = this.rider
+      rd.fold = rd.foldTarget = 1
+      rd.pose = rd.poseTarget = 1
+      rd.dive = rd.diveTarget = 1
+      rd.updateAttachments()
+      this.folded = true
+      this.diveGate = 1
+    }
     this.body.angVel.set(0, 0, 0)
     this.updateAttach()
     this.altitude = this.body.pos.y

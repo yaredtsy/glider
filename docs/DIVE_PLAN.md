@@ -173,6 +173,17 @@ that exists now changes.
   starts; 5 deg takes 11 s), rope peak 6.8 kN. A 45 or 60 deg jump from 16 m depth does not crash either (peak 5 kN, boat apex 7 m).
   The violent line was not reached within the pitch limit (+-60 deg) and the 22 m depth limit.
 
+- Stage 3b-ride done (ride under water, launch folded; `riderRide.test.ts`). Bug: Down while RIDING put the boat at 22 m, then Space
+  crashed (`impact`): an open wing launched under water. Now: while RIDING, `boat.deep > auto.boatUnderDeep` (0.05, the glider's
+  "boat under") sets `rider.diveTarget = 1` (opens again below 0.025); the rider stays on the plate. `launch()` is decided from the boat
+  alone: deep > 0.05 gives a FOLDED launch (`Glider.spawn(boat, true)`: fold = pose = dive = 1 at once, no jump, no launch assist, slack
+  `launchSlackFolded` 0, soft line EAWet from the first step), else the normal launch (and any left-over dive pose is opened).
+  `canLaunch` needs only `launchSpeedUnder` 5 m/s under water (the boat tops out at 12 there). Rope: the water brakes a folded rider
+  at 27 m/s^2 at once, so a free winch ran the line out ahead of it and the line snapped taut (22 kN). Fix: folded pay-out capped at
+  `foldedPayRate` 2.5 m/s, slack limit `paySlackLimitFolded` 0.4 m, and the soft line while the line is shorter than `launchRope` + 0.5 m
+  (the rope peak in the full loop stays under maxTension). Tests: repro, ride folds / unfolds, surface launch unchanged, five
+  half-submerged launches (no crash), full loop. Drive: `npm run drive -- ride`.
+
 ## Decisions (user, 2026-12-20)
 
 **Stage 2c (user, later the same day): the boat dives by PITCH, like flight, not like an elevator.** "its going to be like submarine or

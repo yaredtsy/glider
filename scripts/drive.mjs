@@ -1,7 +1,11 @@
 // Drives a real towed dive in the game page (sim stepped by script, rendered live) and screenshots milestones.
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-const root = process.argv[2] ?? process.cwd()
+// usage: npm run drive [-- dive|ride|selfdive] [root]   (default scenario: dive, the boat-led towed dive)
+const SCENARIOS = ['dive', 'ride', 'selfdive']
+const args = process.argv.slice(2)
+const scenario = args.find((a) => SCENARIOS.includes(a)) ?? 'dive'
+const root = args.find((a) => !SCENARIOS.includes(a)) ?? process.cwd()
 const req = createRequire(root + '/package.json')
 const { createServer } = await import(pathToFileURL(req.resolve('vite')).href)
 const puppeteer = (await import(pathToFileURL(req.resolve('puppeteer-core')).href)).default
@@ -54,22 +58,44 @@ const state = () => page.evaluate(() => {
 })
 const shot = async (n) => { await new Promise((r) => setTimeout(r, 1500)); await page.screenshot({ path: `${root}/shots/${n}.png` }); console.log(n, JSON.stringify(await state())) }
 
-await run(25, 'inp.leverDir = 1', 'return w.towboat.speed > window.__cfg.game.launchSpeed + 0.5')
-await run(1 / 60, 'inp.action = true')
-await run(3, 'inp.leverDir = 1')
-await run(30, 'inp.leverDir = 1; inp.winch = 1', 'return w.tow.rope.L >= 30')
-await run(5, 'inp.leverDir = 1; inp.winch = 0')
-await shot('drive1-towed')
-await run(0.6, 'inp.depthCmd = -1')
-await run(4, 'inp.depthCmd = 0')
-await shot('drive2-diving')
-await run(4, 'inp.depthCmd = 0', 'return w.towboat.depth > 8')
-await run(0.35, 'inp.depthCmd = 1')
-await run(5, 'inp.depthCmd = 0')
-await shot('drive3-under')
-await run(0.5, 'inp.depthCmd = 1; inp.leverDir = 0.3')
-await run(8, 'inp.depthCmd = 0; inp.leverDir = 0.3', 'return w.towboat.depth < 0.5')
-await shot('drive4-surfacing')
-await run(6, 'inp.depthCmd = 0; inp.leverDir = w.rider.diveTarget < 0.5 ? 1 : 0.3')
-await shot('drive5-after')
+async function dive() {
+  await run(25, 'inp.leverDir = 1', 'return w.towboat.speed > window.__cfg.game.launchSpeed + 0.5')
+  await run(1 / 60, 'inp.action = true')
+  await run(3, 'inp.leverDir = 1')
+  await run(30, 'inp.leverDir = 1; inp.winch = 1', 'return w.tow.rope.L >= 30')
+  await run(5, 'inp.leverDir = 1; inp.winch = 0')
+  await shot('drive1-towed')
+  await run(0.6, 'inp.depthCmd = -1')
+  await run(4, 'inp.depthCmd = 0')
+  await shot('drive2-diving')
+  await run(4, 'inp.depthCmd = 0', 'return w.towboat.depth > 8')
+  await run(0.35, 'inp.depthCmd = 1')
+  await run(5, 'inp.depthCmd = 0')
+  await shot('drive3-under')
+  await run(0.5, 'inp.depthCmd = 1; inp.leverDir = 0.3')
+  await run(8, 'inp.depthCmd = 0; inp.leverDir = 0.3', 'return w.towboat.depth < 0.5')
+  await shot('drive4-surfacing')
+  await run(6, 'inp.depthCmd = 0; inp.leverDir = w.rider.diveTarget < 0.5 ? 1 : 0.3')
+  await shot('drive5-after')
+}
+// ride: the boat dives with the rider still on the deck (folds), then launches folded, follows under water, surfaces, reopens
+async function ride() {
+  await run(8, 'inp.leverDir = 1')
+  await shot('ride1-surface')
+  await run(3, 'inp.leverDir = 1; inp.depthCmd = -1')
+  await run(1, 'inp.leverDir = 1; inp.depthCmd = 0')
+  await shot('ride2-riding-under')
+  await run(1 / 60, 'inp.leverDir = 1; inp.action = true')
+  await run(2, 'inp.leverDir = 1')
+  await shot('ride3-launched-folded')
+  await run(4, 'inp.leverDir = 1')
+  await shot('ride4-following')
+  await run(0.4, 'inp.leverDir = 0.3; inp.depthCmd = 1')
+  await run(25, 'inp.leverDir = 0.3; inp.depthCmd = 0', 'return w.towboat.depth < 0.5')
+  await shot('ride5-surfacing')
+  await run(6, 'inp.leverDir = w.rider.diveTarget < 0.5 ? 1 : 0.3')
+  await shot('ride6-after')
+}
+const scenarios = { dive, ride }
+await scenarios[scenario]()
 await browser.close(); await server.close(); process.exit(0)

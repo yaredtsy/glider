@@ -688,6 +688,10 @@ export const config = {
     dockedSlack: 0.3,
     /** glider tow: pay-out slows to a stop as slack builds up past half of this, and stops at this much (m) */
     paySlackLimit: 3,
+    /** ... the same for a folded (dive pose) rider: the water brakes it hard and at once, so the line may only run out about this far ahead of it (m) */
+    paySlackLimitFolded: 0.4,
+    /** ... and the pay-out speed cap for a folded rider (m/s): the winch inertia must not run the line out faster than the water lets the rider fall back */
+    foldedPayRate: 2.5,
     /** pay-out speed cap with the glider on the line (m/s) */
     gliderPayRate: 16,
     /** drum drag brake: payout fades out as the glider's airspeed falls from (payAirspeedMin + payAirspeedBand) to payAirspeedMin of the boat speed */
@@ -740,6 +744,8 @@ export const config = {
   game: {
     /** boat speed (m/s) needed to launch */
     launchSpeed: 11,
+    /** boat speed (m/s) needed to launch while the boat is under water (the rider leaves folded, the dive pose needs no flying speed; the boat tops out at 12 m/s under water) */
+    launchSpeedUnder: 5,
     /** low-tow warning: boat speed below minTowSpeed x this */
     lowTowMargin: 1.25,
     /** jump impulse: up and backward (m/s) */
@@ -747,6 +753,8 @@ export const config = {
     jumpBack: 1,
     /** extra rope length at launch (m) */
     launchSlack: 1,
+    /** ... for the folded launch under water (m): the water brakes the rider at once, so the line is left nearly taut */
+    launchSlackFolded: 0,
     /** the winch pays out to this length during the launch (m), so the jump does not snatch the rope */
     launchRope: 5,
     /** blend of the rig from the plate to the body at launch (s) */
