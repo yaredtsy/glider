@@ -518,8 +518,8 @@ export class Glider implements TowedBody {
           const winchY = this.attach.y - this.ropeDirY * this.ropeDist
           hy = Math.min(hy, winchY + this.ropeDist * Math.sin(c.holdWindowDeg * DEG))
         }
-        hy = Math.max(hy, c.holdMinAlt + config.waves.seaState * 1.5)
-        if (breach) hy = b.pos.y - this.altitude + uw.auto.breachAlt // a fixed floor (not the local wave height: that would chase the chop)
+        hy = Math.max(hy, c.holdMinAlt + config.waves.seaState * 1.5) // a fixed floor (not the local wave height: that would chase the chop)
+        if (breach) hy = b.pos.y - this.altitude + uw.auto.breachAlt // breach: climb to breachAlt over the local water
         const maxClimb = breach ? uw.auto.breachClimb : c.holdMaxClimb
         const vzT = clamp(c.holdKp * (hy - ay), -maxClimb, maxClimb)
         const ev = vzT - b.vel.y
