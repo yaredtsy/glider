@@ -17,6 +17,7 @@ import { config } from '../game/config'
 import { createSkyUniforms, SKY_GRADIENT_GLSL, skyFragmentShader, skyVertexShader } from './skyShader'
 import { currentPreset } from '../game/quality'
 import { getSunDirection } from './sun'
+import { uwState } from './underwaterConfig'
 
 const _sun = new Vector3()
 /** the dome is centred on the camera; it must stay inside the camera far plane (6000) */
@@ -110,6 +111,8 @@ function SkyDome() {
     u.uSunGlow.value = sk.sunGlow
     u.uHaze.value = sk.hazeAmount
     u.uHazeHeight.value = sk.hazeHeight
+    ;(u.uUnder.value as Color).copy(uwState.color)
+    u.uUnderAmt.value = uwState.amount
     const qp = currentPreset()
     u.uOctaves.value = qp.skyOctaves
     u.uShadow.value = qp.skyShadow ? 1 : 0

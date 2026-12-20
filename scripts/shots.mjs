@@ -30,6 +30,23 @@ try {
     const page = await browser.newPage()
     page.on('pageerror', (e) => console.error('pageerror', e.message))
     page.on('console', (m) => m.type() === 'error' && console.error('console', m.text()))
+    if (/(^|&)app=1/.test(query)) {
+      // the real game (index.html), e.g. uw1:app=1&uwdebug=8,0,10&w=640&h=400&wait=12000 (uwdebug = depth,pitchDeg,speed)
+      const q = new URLSearchParams(query)
+      await page.setViewport({ width: +(q.get('w') ?? 640), height: +(q.get('h') ?? 400) })
+      await page.goto(`${url}?${query}`)
+      await page.waitForFunction('window.__gl !== undefined', { timeout: 60000 })
+      await new Promise((r) => setTimeout(r, +(q.get('wait') ?? 10000)))
+      if (q.get('hud') !== '1') {
+        await page.evaluate(() => {
+          for (const el of document.querySelectorAll('#root > *')) if (!el.querySelector('canvas')) el.style.display = 'none'
+        })
+      }
+      await page.screenshot({ path: `shots/${name}.png` })
+      console.log('saved shots/' + name + '.png')
+      await page.close()
+      continue
+    }
     const seq = /sheet=seq/.test(query), single = !/sheet=/.test(query)
     const sheetW = seq ? 2500 : single ? 1200 : 1800
     const sheetH = seq ? 600 : single ? 800 : 1200

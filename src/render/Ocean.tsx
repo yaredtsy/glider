@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
+import { BackSide, Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
 import { config } from '../game/config'
 import { FIXED_DT, loop } from '../game/loop'
 import { currentPreset, QUALITY_PRESETS, useQuality } from '../game/quality'
@@ -8,6 +8,8 @@ import { world } from '../sim/world'
 import { writeWaveUniforms } from '../sim/waves'
 import { createOceanUniforms, oceanFragmentShader, oceanVertexShader } from './oceanShader'
 import { getSunDirection } from './sun'
+import { uwConfig, uwState } from './underwaterConfig'
+import { addCeilingUniforms, ceilingFragmentShader } from './underwaterShader'
 
 export function Ocean() {
   const meshRef = useRef<Mesh>(null)
@@ -34,6 +36,20 @@ export function Ocean() {
     [],
   )
 
+  // dive mode: the same displaced grid seen from below. Its uniforms are the surface's (shared object), so it costs no extra
+  // geometry or uniform upload; the mesh just swaps material while the camera is under the water.
+  const ceiling = useMemo(() => {
+    addCeilingUniforms(material.uniforms)
+    return new ShaderMaterial({
+      uniforms: material.uniforms,
+      vertexShader: oceanVertexShader,
+      fragmentShader: ceilingFragmentShader,
+      fog: true,
+      side: BackSide,
+    })
+  }, [material])
+  useEffect(() => () => ceiling.dispose(), [ceiling])
+
   const cache = useRef({ deep: '', shallow: '', sky: '', zenith: '', sun: '' })
   const spacing = size / segments
 
@@ -44,7 +60,10 @@ export function Ocean() {
     mesh.position.x = Math.round(camera.position.x / spacing) * spacing
     mesh.position.z = Math.round(camera.position.z / spacing) * spacing
 
+    const want = uwState.under ? ceiling : material
+    if (mesh.material !== want) mesh.material = want
     const u = material.uniforms
+    u.uRipple.value = uwConfig.ceilingRipple
     // Water state matching the interpolated body poses: sim time minus the un-simulated remainder.
     u.uTime.value = world.time - (1 - loop.alpha) * FIXED_DT
     writeWaveUniforms(u.uWaveA.value as Vector4[], u.uWaveB.value as Vector4[])
