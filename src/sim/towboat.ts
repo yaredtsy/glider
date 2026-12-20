@@ -48,7 +48,7 @@ const DEG = Math.PI / 180
 export class TowBoat {
   readonly body: RigidBody
   /** Input targets in [-1, 1]. The sim reads these every step (throttle: +W / -S, steer: +right). */
-  readonly controls = { throttle: 0, steer: 0, /** pitch axis: -1 nose down (ArrowDown), +1 nose up (ArrowUp): a pitch RATE command like the glider's stick; 0 = level, hold depth */ depthCmd: 0 }
+  readonly controls = { throttle: 0, steer: 0, /** pitch axis: -1 nose down (ArrowDown), +1 nose up (ArrowUp): a pitch RATE command like the glider's stick; 0 = level, hold depth */ depthCmd: 0, /** the jet gives no thrust above this forward speed (m/s); the tow system sets it while a diver is on the line */ speedLimit: Infinity }
 
   /** Smoothed values actually applied (also used by the mesh/HUD). */
   throttle = 0
@@ -160,6 +160,7 @@ export class TowBoat {
     this.pitchLimit = -Math.PI / 2
     this.seabedGap = 99
     this.controls.depthCmd = 0
+    this.controls.speedLimit = Infinity
   }
 
   /** Ballast fill at which the fully submerged hull is exactly neutral (see config.towboat.ballast). */
@@ -523,6 +524,7 @@ export class TowBoat {
         mag += clamp(c.speedHoldGain * (vTarget - this.forwardSpeed), 0, c.speedHoldMax)
         mag *= clamp(1 - (this.forwardSpeed - vTarget) / c.speedHoldFade, 0, 1)
       }
+      mag *= clamp(1 - (this.forwardSpeed - this.controls.speedLimit), 0, 1) // tow speed cap (dive pose on the line)
       mag *= nw
       b.dirToWorld(_dir.multiplyScalar(mag), _f)
       // the thrust line passes through the centre-of-mass height (trim-compensated jet): a big thrust at a low nozzle

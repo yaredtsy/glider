@@ -159,6 +159,19 @@ that exists now changes.
     12 m/s under water; the soft wet line is for the entry transient from planing speed). Speeds in the tests are now about 12 m/s.
     A boat at 11 m/s surfacing with the throttle at 0.4 made the folded rider porpoise at the surface and crash on reopening (same
     as before at that speed; the old boat just never got there): ease off to about 0.2 while surfacing.
+- Stage 2d done (surfacing at normal throttle; `riderDive.test.ts` 17 tests, 141 in all). Root cause of the crash: a boat surfacing
+  at full throttle jumps from 12 m/s (under water, drag limited) to 28 m/s (planing) while the folded rider is still in the water
+  (18 m/s needs about 6 kN of rope). The rope stretched to 50 m on a 32 m line (60 % strain, 8 kN), and when the rider left the water
+  it was slingshot to 53 m/s, twice the boat speed. A FOLDED body in the air has no wing to hold its attitude, so the taut rope pitched
+  it nose-down (-73 deg in 0.6 s) and the reopening wing at 35+ m/s could not recover it: crash 'tumble' on re-contact. Not the
+  reopen timing, not an open-wing lift spike. Fix (physical, at the source): the DIVE TOW SPEED CAP, `config.controls.diveTowSpeed`
+  13 m/s. While `rider.dive > 0.05` the jet gives no thrust above that speed (`boat.controls.speedLimit`, fades over 1 m/s; the 12 m/s
+  under-water top speed is below it, so only a surfaced boat is held). A real operator eases off while the diver is in the water;
+  the cap lifts when the wings are open. Second change: `auto.reopenAbove` 1 -> 0.5 m (a 5 deg exit at 13 m/s only hydroplanes at
+  0.3 to 0.7 m and never reached 1 m; a hull that is dry and clear of the water can reopen). Results: throttle 0.6, 0.8, 1.0 with exit angles 10 and 20 deg
+  (and 5 to 45 deg in scratch runs), 30 m and 50 m lines, 8 m and 16 m dive depth: no crash, the rider reopens (2.5 to 5 s after the exit
+  starts; 5 deg takes 11 s), rope peak 6.8 kN. A 45 or 60 deg jump from 16 m depth does not crash either (peak 5 kN, boat apex 7 m).
+  The violent line was not reached within the pitch limit (+-60 deg) and the 22 m depth limit.
 
 ## Decisions (user, 2026-12-20)
 

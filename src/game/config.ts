@@ -479,7 +479,7 @@ export const config = {
         /** ... or whenever the centre is lower than this (m above the water) */
         lowAlt: 4,
         /** REOPEN: folded, centre above the water by more than this (m), climbing, boat nearer the surface than reopenBoatDepth (m) */
-        reopenAbove: 1,
+        reopenAbove: 0.5,
         reopenBoatDepth: 1,
         /** BREACH: folded with the boat nearer the surface than reopenBoatDepth + 1 m, the pilot climbs the rider to this height (m) above the water (the altitude hold, on the dive planes) */
         breachAlt: 8,
@@ -730,6 +730,12 @@ export const config = {
     throttleFallTime: 0.7,
     /** ... while the glider is wet / floating the throttle comes up over this many seconds (a gentle restart from the water) */
     throttleRiseWet: 4.0,
+    /** DIVE TOW SPEED CAP (m/s). While the rider is in the dive pose (folded, folding or reopening: rider.dive above 0.05) the boat's jet gives no thrust above
+     *  this speed (it fades out over 1 m/s; the 12 m/s under-water top speed is below it, so only a boat that has surfaced is held). A folded rider dragged through water at 18+ m/s needs 6+ kN of rope; a boat that
+     *  surfaces at full throttle stretches the rope (more than 50 % strain) and slingshots the rider out at twice the boat speed, and the
+     *  folded body, with no wing to hold its attitude, is pitched nose-down by that rope pull and tumbles (a wipeout) before it can reopen.
+     *  A real operator eases off while the diver is in the water. The cap lifts as soon as the wings are open again. */
+    diveTowSpeed: 13,
   },
   game: {
     /** boat speed (m/s) needed to launch */

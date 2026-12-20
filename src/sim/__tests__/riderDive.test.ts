@@ -99,7 +99,9 @@ const flyPitch = (s: Sim, deg: number) => {
 
 /** One full dive loop: the boat dives at -20 deg to about 6 m, levels out (attitude hold, level), then climbs out at a shallow +10 deg
  *  and surfaces; returns what happened. */
-function loop(s: Sim) {
+function loop(s: Sim, opts: { exitDeg?: number; thr?: number } = {}) {
+  const exitDeg = opts.exitDeg ?? 10
+  const surfThr = opts.thr ?? 0.2
   const { g, boat, rider, tow, game } = s
   const r = {
     diveAtContact: -1,
@@ -125,8 +127,8 @@ function loop(s: Sim) {
     if (phase === 'hold' && -g.altitude > 1.5 && boat.deep > 0.99) r.speeds.push(g.body.vel.length())
     if (phase === 'up' || phase === 'after') r.breachAlt = Math.max(r.breachAlt, g.altitude)
     if (!Number.isFinite(g.body.pos.x + g.body.vel.y + g.body.quat.w + boat.body.pos.x + tow.rope.pathLength)) r.nan = true
-    if (DEBUG && Math.round(s.time() * 60) % 30 === 0)
-      console.log(`${s.time().toFixed(1)} ${phase} boat d=${boat.depth.toFixed(1)} v=${boat.speed.toFixed(1)} | g alt=${g.altitude.toFixed(1)} vy=${g.body.vel.y.toFixed(1)} as=${g.airspeed.toFixed(1)} dive=${rider.dive.toFixed(2)} T=${tow.rope.peakTension.toFixed(0)} ${game.state}`)
+    if (DEBUG && Math.round(s.time() * 60) % 30 === 0 && phase !== 'dive' && phase !== 'hold')
+      console.log(`${s.time().toFixed(1)} ${phase} boat d=${boat.depth.toFixed(1)} v=${boat.speed.toFixed(1)} | g alt=${g.altitude.toFixed(1)} vy=${g.body.vel.y.toFixed(1)} as=${g.airspeed.toFixed(1)} dive=${rider.dive.toFixed(2)} T=${tow.rope.peakTension.toFixed(0)} ${game.state} pitch=${(g.pitchAngle*57.3).toFixed(0)} vx=${g.body.vel.x.toFixed(0)} vz=${g.body.vel.z.toFixed(0)} bz=${boat.body.vel.z.toFixed(0)} wet=${g.wet.toFixed(2)} dist=${tow.rope.pathLength.toFixed(1)} L=${tow.rope.L.toFixed(1)} rho=${g.rho.toFixed(0)} crash=${g.crashReason}`)
   }
   s.run(14, () => {
     flyPitch(s, boat.depth < 6 ? -20 : 0)
@@ -139,12 +141,12 @@ function loop(s: Sim) {
   })
   // surface at a shallow angle: ease the throttle while the rider is dragged up, full throttle again once it has reopened
   phase = 'up'
-  game.input.leverDir = 0.2
+  game.input.leverDir = surfThr
   const t0 = s.time()
   s.run(
     20,
     () => {
-      flyPitch(s, 10)
+      flyPitch(s, exitDeg)
       each()
       if (rider.diveTarget === 0 && r.reopenTime < 0) {
         r.reopenTime = s.time() - t0
@@ -360,5 +362,41 @@ describe('Rider dive: the boat jumps out of the water', () => {
     expect(maxT).toBeLessThan(config.rope.maxTension)
     expect(rider.dive).toBe(0)
     expect(game.state).toBe('TOWED')
+  })
+})
+
+
+describe('Rider dive: surfacing at normal throttle', () => {
+  /** The boat surfaces with the throttle HELD (0.6 / 0.8 / 1.0); the dive tow speed cap (config.controls.diveTowSpeed) keeps the folded rider
+   *  from being dragged and slingshot at planing speed, and the rider reopens as soon as it is clear of the water. */
+  for (const thr of [0.6, 0.8, 1]) {
+    for (const deg of [10, 20]) {
+      it(`throttle ${thr}, exit angle ${deg} deg: no crash, the rider reopens and flies on, rope under maxTension`, () => {
+        const s = towed(30)
+        const r = loop(s, { exitDeg: deg, thr })
+        expect(r.nan).toBe(false)
+        expect(r.crashed).toBe(false)
+        expect(r.badState).toBe(false)
+        expect(r.diveAtContact).toBeGreaterThanOrEqual(0.95)
+        expect(r.unfoldedUnder).toBe(0)
+        expect(r.maxT).toBeLessThan(config.rope.maxTension)
+        expect(r.reopenTime).toBeGreaterThan(0)
+        expect(s.rider.dive).toBe(0)
+        expect(s.game.state).toBe('TOWED')
+        expect(s.g.folded).toBe(false)
+        expect(s.g.altitude).toBeGreaterThan(0.3)
+      })
+    }
+  }
+
+  it('a very shallow exit (5 deg) at full throttle still gets out, just later (reopens within 20 s, no crash)', () => {
+    const s = towed(30)
+    const r = loop(s, { exitDeg: 5, thr: 1 })
+    expect(r.crashed).toBe(false)
+    expect(r.badState).toBe(false)
+    expect(r.maxT).toBeLessThan(config.rope.maxTension)
+    expect(r.reopenTime).toBeGreaterThan(0)
+    expect(r.reopenTime).toBeLessThan(20)
+    expect(s.rider.dive).toBe(0)
   })
 })

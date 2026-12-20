@@ -125,6 +125,8 @@ export class GameFlow {
     // ---- boat hand controls (always)
     // hold-to-accelerate: up over throttleRiseTime while held, back to 0 over throttleFallTime when released
     const thr = clamp(inp.leverDir, -1, 1)
+    // dive tow speed cap (see config.controls.diveTowSpeed): the jet gives no thrust above that speed while the rider is in the dive pose
+    boat.controls.speedLimit = glider.active && !glider.crashed && rider.dive > 0.05 ? c.controls.diveTowSpeed : Infinity
     // with the glider wet / floating the boat pulls away gently: a quick throttle would yank it across the water
     const wetGlider = glider.active && !glider.crashed && (glider.splashed || glider.wet > 0.1)
     const riseTime = wetGlider ? c.controls.throttleRiseWet : c.controls.throttleRiseTime
