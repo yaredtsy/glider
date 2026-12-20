@@ -38,7 +38,7 @@ describe('dive pose', () => {
 
   it("stagger: at a small dive the shoulder has moved but the hand has not", () => {
     const base = computeWingPose(1)
-    const p = computeWingPose(1, makeWingPose(), 0.1)
+    const p = computeWingPose(1, makeWingPose(), 0.2)
     expect(p.shoulder.angleTo(base.shoulder)).toBeGreaterThan(1e-3)
     expect(p.wrist.angleTo(base.wrist)).toBeLessThan(1e-9)
   })
