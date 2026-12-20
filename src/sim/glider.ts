@@ -1,6 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
-import { effectiveWingFactor } from './gliderKinematics'
+import { effectiveWingFactor, featherDiveBlend } from './gliderKinematics'
 import type { RiderState } from './rider'
 import { RigidBody } from './rigidBody'
 import type { TowBoat } from './towboat'
@@ -28,6 +28,9 @@ const _vp = new Vector3()
 const _f = new Vector3()
 const _qi = new Quaternion()
 const _m = new Vector3()
+const _hv = new Vector3()
+const _hf = new Vector3()
+const _hw = new Vector3()
 
 export type CrashReason = '' | 'impact' | 'tumble' | 'wing'
 
@@ -125,6 +128,16 @@ export class Glider implements TowedBody {
   /** HUD hint: the autopilot is out of alpha and the glider is still sinking (the tow is too slow to carry it) */
   lowSpeed = false
   private lowTimer = 0
+  /** depth of the tow boat's centre below the surface (m, set by the tow system): the dive rules key off it */
+  boatDepth = 0
+  /** the tow boat is under water (its hull top is below the surface, tanks flooded), set by the tow system */
+  boatUnder = false
+  /** rider is in the dive pose (rider.dive above underwater.foldedDive): no planing, no splashdown, no crash test */
+  folded = false
+  /** 0..1 how far the dive pose has switched the medium-aware forces on */
+  diveGate = 0
+  /** density of the medium at the centre (kg/m3), telemetry */
+  rho = 1.2
   /** floating / skimming on the water (a gentle splashdown, not a crash) */
   splashed = false
   private splashTime = 0
@@ -186,6 +199,8 @@ export class Glider implements TowedBody {
     this.holdActive = false
     this.lowSpeed = false
     this.lowTimer = 0
+    this.folded = false
+    this.diveGate = 0
     this.holdY = this.body.pos.y
     this.pitchCmd = this.rollCmd = 0
     this.standingHips(boat, _p)
@@ -275,6 +290,21 @@ export class Glider implements TowedBody {
     const T = this.torque
     F.set(0, -b.mass * g, 0)
     T.set(0, 0, 0)
+    const uw = config.glider.underwater
+    const dv = this.rider.dive
+    this.folded = dv > uw.foldedDive
+    const gate = smooth01((dv - uw.gateStart) / Math.max(1e-3, uw.foldedDive - uw.gateStart))
+    this.diveGate = gate
+    this.autoDive()
+    // medium at the centre: air -> water over `band`, only for the dive pose
+    // (sampled at the dive planes: the hand tips hang below the belly, so they stay wet until the body is well out)
+    let wm = 0
+    if (gate > 0) {
+      _r.set(0, -uw.planeDrop, 0).applyQuaternion(b.quat)
+      wm = clamp((heightAt(b.pos.x + _r.x, b.pos.z + _r.z, t) - b.pos.y - _r.y) / uw.band + 0.5, 0, 1) * gate
+    }
+    const rho = MathUtils.lerp(c.airDensity, uw.rhoWater, wm)
+    this.rho = rho
     if (this.launching) F.y += c.launchAssist * b.mass * g * (1 - smooth01(this.rider.fold))
 
     if (this.rider.fold !== this.lastFold) {
@@ -391,16 +421,22 @@ export class Glider implements TowedBody {
     // the kite also sinks back a little at the edge (arcade: keeps it from hovering over the boat)
     const over = this.ropeTaut * clamp((this.ropeElevation - tw.maxElevationDeg * DEG) / (8 * DEG), 0, 1)
     F.y -= (edge * edge * tw.windowSinkG + over * tw.windowHardG) * b.mass * g
-    const S = c.wingArea * c.liftBoost * fold
+    // dive pose: only the hand tips work (area blends to underwater.diveArea as the feathers close)
+    const diveBlend = dv > 0 ? featherDiveBlend(dv) : 0
+    const S0 = c.wingArea * c.liftBoost * fold
+    const S = diveBlend > 0 ? MathUtils.lerp(S0, uw.diveArea * fold, diveBlend) : S0
+    // control torque authority follows the lifting area (and the medium: the torques are per unit q)
+    const areaR = S0 > 1e-6 ? S / S0 : 1
+    const dampScale = Math.min(areaR * (rho / c.airDensity), Math.max(1, uw.dampMax))
     // slowest tow speed at which the autopilot's alpha limit still carries the weight (HUD low-speed warning)
-    this.minTowSpeed = Math.sqrt((2 * b.mass * g) / Math.max(1e-3, c.airDensity * Math.max(S, 1e-3) * c.CLalpha * ((c.maxAlphaDeg - 2 + c.alpha0Deg) * DEG)))
+    this.minTowSpeed = Math.sqrt((2 * b.mass * g) / Math.max(1e-3, c.airDensity * Math.max(S0, 1e-3) * c.CLalpha * ((c.maxAlphaDeg - 2 + c.alpha0Deg) * DEG)))
     _fl.set(0, 0, 0)
     _tl.set(0, 0, 0)
     this.stalled = false
     this.stallWarn = false
     this.cl = 0
     if (V > 0.5) {
-      const q = 0.5 * c.airDensity * V * V
+      const q = 0.5 * rho * V * V
       const alpha = Math.atan2(-_vb.y, -_vb.z)
       const beta = Math.asin(clamp(_vb.x / V, -1, 1))
       this.alpha = alpha
@@ -422,12 +458,12 @@ export class Glider implements TowedBody {
         // lift builds with V^2 only up to liftRefSpeed; faster than that it grows at liftOverRate of the excess speed
         // (a fast tow must not rocket the glider up), so the strong boat speed buys range, not climb
         const ve = V <= c.liftRefSpeed ? V : c.liftRefSpeed + (V - c.liftRefSpeed) * c.liftOverRate
-        const lm = clamp(0.5 * c.airDensity * ve * ve * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g) * liftScale
+        const lm = clamp(0.5 * rho * ve * ve * S * cl, -c.maxG * b.mass * g, c.maxG * b.mass * g) * liftScale
         _fl.y += (lm * -ivz) / ln
         _fl.z += (lm * ivy) / ln
       }
       // drag along -v, plus the fold-independent body drag area
-      const dm = q * (S * this.cv.cd + c.bodyCdA)
+      const dm = q * (S * this.cv.cd + c.bodyCdA * (1 - wm))
       _fl.x -= dm * ivx
       _fl.y -= dm * ivy
       _fl.z -= dm * ivz
@@ -436,10 +472,11 @@ export class Glider implements TowedBody {
 
       // ---- torques (body frame; + x = nose up, + y = nose left, + z = right wing up)
       const auth = c.minAuthority + (1 - c.minAuthority) * fold
+      const qT = q * areaR
       const pc = this.pitchCmd
       // the pilot does not bank a wingtip into the water: roll authority toward the low wing fades as the tip clearance
       // (altitude - span/2 * sin(bank)) runs out
-      const bankLim = Math.asin(clamp((this.altitude - c.tipClearance) / c.tipHalfSpan, 0, 1))
+      const bankLim = Math.max(Math.asin(clamp((this.altitude - c.tipClearance) / c.tipHalfSpan, 0, 1)), gate * 1.5)
       const bankSame = this.bank * this.rollCmd > 0 ? Math.abs(this.bank) : 0
       const rc = this.rollCmd * (1 - smooth01((bankSame - 0.7 * bankLim) / (0.3 * bankLim + 0.04)))
       // W / S command the angle of attack the pitch stiffness drives toward
@@ -447,12 +484,13 @@ export class Glider implements TowedBody {
       // it, which damps the long-period (phugoid) altitude swing on a short rope
       const gamma = Math.atan2(b.vel.y, Math.hypot(b.vel.x, b.vel.z))
       // dive authority (S) fades out near the water (flare): holding S skims down to the surface instead of slamming in
-      const diveAuth = smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt))
+      const diveAuth = Math.max(smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)), gate)
+      const trimDeg = MathUtils.lerp(c.trimDeg, uw.trimDeg, gate) // folded: trim for no lift, so the rider is neutral under water
       const pcEff = pc >= 0 ? pc : pc * diveAuth
       // ... and (while S is held) a sink-rate flare: pulling more nose-up the faster it sinks close to the water
-      const flare = clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * (1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)))
+      const flare = (1 - gate) * clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * (1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)))
       const aManual =
-        (pcEff >= 0 ? c.trimDeg + pcEff * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pcEff * (c.trimDeg - c.minAlphaDeg)) * DEG +
+        (pcEff >= 0 ? trimDeg + pcEff * (c.maxAlphaDeg - trimDeg) : trimDeg + pcEff * (trimDeg - c.minAlphaDeg)) * DEG +
         flare * DEG +
         // lift-limited dive: S asks for a steady descent of about diveGammaDeg, so the nose-down attitude (alpha + path angle)
         // settles instead of the dive steepening without limit; the further past that angle, the more alpha is pulled in
@@ -462,7 +500,10 @@ export class Glider implements TowedBody {
       // While there is input the held altitude follows the glider (plus where its climb rate will carry it), so on release it
       // captures and holds the new altitude smoothly.
       const mw = smooth01(Math.abs(pc) / 0.15)
-      const hold = fold > 0.9 && !this.launching
+      // the altitude hold stands down while dived (it would hold a folded rider out of the water) ...
+      // ... except to BREACH: folded with the boat back near the surface, it climbs the rider to breachAlt over the water
+      const breach = this.folded && this.boatDepth < uw.auto.reopenBoatDepth + 1
+      const hold = (fold > 0.9 && !this.launching && dv < 0.05) || breach
       const ay = b.pos.y
       if (!hold || mw > 0 || !this.holdActive) {
         this.holdY = ay + b.vel.y * c.holdLead
@@ -477,11 +518,13 @@ export class Glider implements TowedBody {
           const winchY = this.attach.y - this.ropeDirY * this.ropeDist
           hy = Math.min(hy, winchY + this.ropeDist * Math.sin(c.holdWindowDeg * DEG))
         }
-        hy = Math.max(hy, c.holdMinAlt + config.waves.seaState * 1.5) // a fixed floor (not the local wave height: that would chase the chop)
-        const vzT = clamp(c.holdKp * (hy - ay), -c.holdMaxClimb, c.holdMaxClimb)
+        hy = Math.max(hy, c.holdMinAlt + config.waves.seaState * 1.5)
+        if (breach) hy = b.pos.y - this.altitude + uw.auto.breachAlt // a fixed floor (not the local wave height: that would chase the chop)
+        const maxClimb = breach ? uw.auto.breachClimb : c.holdMaxClimb
+        const vzT = clamp(c.holdKp * (hy - ay), -maxClimb, maxClimb)
         const ev = vzT - b.vel.y
         const ve = V <= c.liftRefSpeed ? V : c.liftRefSpeed + (V - c.liftRefSpeed) * c.liftOverRate
-        const qe = 0.5 * c.airDensity * ve * ve
+        const qe = 0.5 * rho * ve * ve
         // feed-forward: the alpha that carries the weight at this airspeed
         const aff = clamp((b.mass * g) / Math.max(1, qe * S * c.CLalpha) - c.alpha0Deg * DEG, -4 * DEG, c.maxAlphaDeg * DEG)
         const lo = c.minAlphaDeg * DEG
@@ -498,15 +541,15 @@ export class Glider implements TowedBody {
       }
       this.lowSpeed = this.lowTimer > 0.6
       aTarget -= edge * tw.windowNoseDownDeg * DEG
-      let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
-      let tz = -q * c.rollControl * rc + q * c.rollLevel * this.bank + q * c.dihedral * beta
-      let ty = -q * c.yawStiff * beta - q * c.yawCoord * rc
-      tx = tx * auth - c.pitchDamp * V * auth * _wl.x
-      tz = tz * auth - c.rollDamp * V * auth * _wl.z
-      ty = ty * auth - c.yawDamp * V * auth * _wl.y
+      let tx = -qT * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
+      let tz = -qT * c.rollControl * rc + qT * c.rollLevel * this.bank + qT * c.dihedral * beta
+      let ty = -qT * c.yawStiff * beta - qT * c.yawCoord * rc
+      tx = tx * auth - c.pitchDamp * V * auth * dampScale * _wl.x
+      tz = tz * auth - c.rollDamp * V * auth * dampScale * _wl.z
+      ty = ty * auth - c.yawDamp * V * auth * dampScale * _wl.y
       // slow and nearly out of aerodynamic authority: hold the attitude level (nose a little up) so a glider that runs out of speed
       // settles onto the water roughly level instead of tipping nose-first
-      tx += c.slowLevelK * (1 - smooth01((V - c.slowLevelV0) / (c.slowLevelV1 - c.slowLevelV0))) * (c.skimTrimDeg * DEG - this.pitchAngle) * fold
+      tx += c.slowLevelK * (1 - smooth01((V - c.slowLevelV0) / (c.slowLevelV1 - c.slowLevelV0))) * (c.skimTrimDeg * DEG - this.pitchAngle) * fold * (1 - gate)
       _tl.set(tx, ty, tz)
     } else {
       this.alpha = this.beta = 0
@@ -519,7 +562,58 @@ export class Glider implements TowedBody {
     F.add(b.dirToWorld(_fl, _fw))
     T.add(b.dirToWorld(_tl, _tw))
 
+    if (gate > 0) this.hullForces(t)
     this.waterContact(t, _dt)
+  }
+
+  /**
+   * AUTO-FOLD / REOPEN (pilot layer: it only moves rider.diveTarget). While the boat is under water the rider folds so that the dive pose is
+   * done before contact: the time to contact (centre altitude / sink rate) is compared with dive.time + margin, and a low glider folds
+   * regardless. A folded rider that has breached (centre above the water, climbing) with the boat back near the surface reopens.
+   */
+  private autoDive() {
+    const a = config.glider.underwater.auto
+    const r = this.rider
+    if (!a.enabled || this.crashed || this.launching || this.kinematic) return
+    const b = this.body
+    if (this.boatUnder) {
+      const sink = Math.max(0, -b.vel.y)
+      const tc = sink > 0.1 ? Math.max(0, this.altitude - 0.3) / sink : Infinity
+      if (tc < config.glider.dive.time + a.margin || this.altitude < a.lowAlt) r.diveTarget = 1
+    } else if (r.diveTarget > 0.5 && this.altitude > a.reopenAbove && b.vel.y > 0 && this.boatDepth < a.reopenBoatDepth) {
+      r.diveTarget = 0
+    }
+  }
+
+  /**
+   * Hull of the folded body in water: drag (forward Cd * frontal area, cross-flow Cd * projected area) and buoyancy, shared by a few
+   * points along the body. Each point has its own medium blend from its own depth, so a half-out body feels it in proportion.
+   */
+  private hullForces(t: number) {
+    const uw = config.glider.underwater
+    const b = this.body
+    const g = config.sim.gravity
+    const n = uw.hullZ.length
+    const gate = this.diveGate
+    const kf = 0.5 * uw.rhoWater * uw.hullCd * uw.hullArea
+    const kc = 0.5 * uw.rhoWater * uw.crossCd * uw.crossArea
+    for (let i = 0; i < n; i++) {
+      _r.set(0, 0, uw.hullZ[i]).sub(_m.set(this.cg.x, this.cg.y, this.cg.z)).applyQuaternion(b.quat)
+      _p.copy(b.pos).add(_r)
+      const depth = heightAt(_p.x, _p.z, t) - _p.y
+      const w = clamp(depth / uw.band + 0.5, 0, 1) * gate
+      if (w <= 0) continue
+      waterVelocityAt(_p.x, _p.z, t, _wv)
+      b.pointVelocity(_p, _vp)
+      _hv.set(_vp.x - _wv.x, _vp.y - _wv.y, _vp.z - _wv.z)
+      b.worldToLocalDir(_hv, _hw)
+      const s = w / n
+      _hf.set(-kc * Math.abs(_hw.x) * _hw.x * s, -kc * Math.abs(_hw.y) * _hw.y * s, -kf * Math.abs(_hw.z) * _hw.z * s)
+      b.dirToWorld(_hf, _hf)
+      _hf.y += uw.buoyancy * b.mass * g * s
+      this.force.add(_hf)
+      this.torque.add(_m.crossVectors(_r, _hf))
+    }
   }
 
   /** Buoyancy + planing skim + drag at the contact points; also the crash tests. */
@@ -533,6 +627,12 @@ export class Glider implements TowedBody {
     // altitude of the centre above the local water surface
     this.altitude = b.pos.y - heightAt(b.pos.x, b.pos.z, t)
     if (this.altitude > 3) return
+    if (this.folded) {
+      // the dive pose is a hull, not a floating wing: no planing skim, no splashdown latch, no crash test (see hullForces)
+      this.splashTime = 0
+      this.splashed = false
+      return
+    }
 
     const K = (b.mass * g) / c.draft
     const crit = 2 * c.contactDamping * Math.sqrt(K * b.mass)
@@ -589,6 +689,8 @@ export class Glider implements TowedBody {
       else if (this.pitchAngle < -c.crashNoseDeg * DEG && speed > 3) this.crash('tumble')
       else if (tipWet && Math.abs(this.bank) > c.crashBankDeg * DEG && speed > c.crashWingSpeed) this.crash('wing')
       else if (this.altitude < -c.crashSubmerge) this.crash('impact')
+      // the dive is on (boat under water, or the rider mid fold) and the wings are not folded: an open wing slamming in is a wipeout at a lower sink rate
+      else if ((this.boatUnder || this.rider.dive > 0.05) && vRelY < -config.glider.underwater.crashEntrySink) this.crash('impact')
     }
   }
 

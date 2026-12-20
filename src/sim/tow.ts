@@ -214,6 +214,8 @@ export class TowSystem {
     g.ropeDirZ = _w1.z * inv
     g.boatVelZ = b.vel.z
     g.boatPosX = b.pos.x
+    g.boatDepth = this.boat.depth
+    g.boatUnder = this.boat.deep > config.glider.underwater.auto.boatUnderDeep
     g.boatPosZ = b.pos.z
   }
 
@@ -267,7 +269,9 @@ export class TowSystem {
       // soft line while the glider is wet / floating: the boat pulling away from a glider on the water loads the line gently; the line
       // stiffens again (over ~0.4 s) once the glider is airborne
       // (also just before touchdown: low over the water, or the tow too slow to keep the glider up)
-      const wetNow = g.splashed || g.wet > 0.05 || g.altitude < rc.softAlt
+      // a folded rider is towed under water on purpose: stiff line, except during the entry transient (boat still fast), when the soft line takes the snatch
+      const stiffDive = g.folded && this.boat.speed < config.glider.underwater.softLineSpeed
+      const wetNow = !stiffDive && (g.splashed || g.wet > 0.05 || g.altitude < rc.softAlt)
       const eaTarget = wetNow ? rc.EAWet : rc.EA
       rope.softEA = true
       const ea0 = rope.EAEff
@@ -290,7 +294,7 @@ export class TowSystem {
       // the tension it holds: the line is reeled until it carries takeUpTension (stretch = T L / EA), so the line itself slows the glider
       const stretchSet = (rc.takeUpTension * rope.L) / rc.EA
       const closeNow = closing > rc.takeUpCloseSpeed && slack > -stretchSet
-      const takeOk = this.payHold <= 0 && (g.altitude > 1 || g.splashed || g.wet > 0.05) && g.body.vel.y > -rc.takeUpMaxSink
+      const takeOk = this.payHold <= 0 && (g.altitude > 1 || g.folded || g.splashed || g.wet > 0.05) && g.body.vel.y > -rc.takeUpMaxSink
       if (takeOk && (slack > rc.takeUpStart || closeNow) && rope.L > rc.minLength + 1) {
         const start = closeNow ? -stretchSet : rc.takeUpStart
         const rate = closeNow ? rc.takeUpFastRate : rc.takeUpRate

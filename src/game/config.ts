@@ -414,6 +414,57 @@ export const config = {
       flapLength: 0.3,
       flapWidth: 0.07,
     },
+    /** UNDER WATER (stage 3, dive mode): the glider forces when the rider is in the dive pose. Every term is gated by the dive pose
+     *  (`gateStart`..`foldedDive` of rider.dive), so an open wing behaves exactly as before. */
+    underwater: {
+      /** water density (kg/m3) */
+      rhoWater: 1025,
+      /** the medium (air -> water) blends over this height band (m) around the local surface, per aero / hull point */
+      band: 0.3,
+      /** effective lifting area (m2) in the dive pose: only the two hand tips act as dive planes (2 x 0.04) */
+      diveArea: 0.08,
+      /** dive pose counts as FOLDED above this rider.dive: no planing skim, no splashdown latch, no crash test */
+      foldedDive: 0.85,
+      /** the underwater forces start to blend in above this rider.dive */
+      gateStart: 0.6,
+      /** the dive planes (hand tips) hang this far (m) below the centre, in the body frame: the medium for the plane forces is sampled there */
+      planeDrop: 0.35,
+      /** hull drag (folded body): forward Cd and frontal area (m2) */
+      hullCd: 0.3,
+      hullArea: 0.12,
+      /** cross-flow drag of the prone hull (sideways and up / down): Cd and projected area (m2). Gives the hull its alignment with the flow */
+      crossCd: 1.0,
+      crossArea: 0.6,
+      /** rider buoyancy as a fraction of body weight (slightly positive: a lung full of air) */
+      buoyancy: 1.03,
+      /** hull sample points along the body (m, hips frame z; forward is -z), they share drag and buoyancy equally and give the righting / pitch damping */
+      hullZ: [-0.8, -0.3, 0.2] as [number, number, number],
+      /** trim angle of attack (deg) of the dive planes with no input: about zero lift (the zero-lift offset alpha0Deg is 2), so the folded rider is neutral */
+      trimDeg: 1,
+      /** a folded rider keeps the stiff line under water, except while the boat is still faster than this (m/s): the entry transient, where the soft (wet) line takes the snatch */
+      softLineSpeed: 9,
+      /** cap (x air value) on the angular damping scale in water: a damping scaled by rho would be unstable at 60 Hz */
+      dampMax: 2.5,
+      /** open wing (or still folding) AND the dive is on (boat under water or rider mid fold): a sink rate above this (m/s) at water contact is a wipeout */
+      crashEntrySink: 6,
+      /** AUTO-FOLD: while the boat is under water the rider folds so that the dive pose is complete before contact */
+      auto: {
+        enabled: true,
+        /** the boat counts as "under water" (the dive rules start) once its hull-deep factor (boat.deep, 0..1) is above this: early enough that the fold is done before the glider, slowed by the boat's drag, reaches the water */
+        boatUnderDeep: 0.05,
+        /** extra seconds on top of dive.time: the fold starts when the time to contact is below dive.time + margin */
+        margin: 0.7,
+        /** ... or whenever the centre is lower than this (m above the water) */
+        lowAlt: 4,
+        /** REOPEN: folded, centre above the water by more than this (m), climbing, boat nearer the surface than reopenBoatDepth (m) */
+        reopenAbove: 1,
+        reopenBoatDepth: 1,
+        /** BREACH: folded with the boat nearer the surface than reopenBoatDepth + 1 m, the pilot climbs the rider to this height (m) above the water (the altitude hold, on the dive planes) */
+        breachAlt: 8,
+        /** ... at up to this climb rate (m/s) */
+        breachClimb: 5,
+      },
+    },
     /** Phase 5 flight body. Body frame: forward -Z, up +Y, right +X (same as the rig). */
     flight: {
       mass: 95,
