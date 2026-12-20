@@ -225,15 +225,15 @@ export const config = {
     /** DIVE keyframe (water-cutting shape), same shape and conventions as keyOpen. Blended in by `rider.dive`.
      *  Right wing, glider frame (forward -Z, up +Y). Placeholder numbers, tuned from the preview shots. */
     keyDive: {
-      shoulderX: 83,
-      shoulderY: 81,
-      shoulderZ: -65,
-      elbowX: -120,
-      elbowY: -2,
-      elbowZ: -158,
-      wristX: 82,
-      wristY: -19,
-      wristZ: 9,
+      shoulderX: -6,
+      shoulderY: 12,
+      shoulderZ: 28,
+      elbowX: -8,
+      elbowY: -14,
+      elbowZ: -86,
+      wristX: -6,
+      wristY: 4,
+      wristZ: -57,
     },
     /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive + the feather / tail dive values below */
     dive: {
@@ -249,23 +249,27 @@ export const config = {
       tail: [0.85, 1.0] as [number, number],
       tuck: [0.0, 0.15] as [number, number],
       retract: [0.85, 1.0] as [number, number],
+      /** shoulder rail: where the shoulder joint slides to at dive = 1 (glider frame, right wing): near the spine, above the back, behind the helmet */
+      slide: [0.06, 0.38, -0.4] as [number, number, number],
+      /** telescoping of each bone's length at dive = 1 (humerus, forearm, hand), so the bracket matches the front sketch */
+      boneScale: [0.59, 0.63, 1.27] as number[],
       /** snap-lock overshoot at the end of each phase (fraction of the travel), the part clicks into place */
       overshoot: 0.08,
       /** feather fan angle (deg, same meaning as closed / open on the sets) at dive = 1, per wing.sets entry (feather 0 .. last) */
       sets: [
-        { dive0: -89, dive1: -80 },
-        { dive0: 73, dive1: 88 },
-        { dive0: 95, dive1: 110 },
+        { dive0: -15, dive1: -7 },
+        { dive0: 5, dive1: 14 },
+        { dive0: 4, dive1: 12 },
       ] as { dive0: number; dive1: number }[],
       /** ankle tail plates at dive = 1: roll about the leg axis (deg, 90 = flat against the calf, 0 = standing out),
        *  sweep (deg, + toward the knee), fan offset per plate (deg), anhedral (deg), fin roll (deg) and fin cant (deg) */
       tailPose: { plateRoll: 90, sweep: -75, fan: 0, anhedral: 0, finRoll: 0, finCant: 0, plateX: -0.065 },
       /** feather plate width multiplier at dive = 1 per set (narrower plates leave visible gaps, skeleton look) */
-      widthScale: [1.4, 1.3, 1.6] as number[],
+      widthScale: [0.7, 0.45, 0.5] as number[],
       /** plate length multiplier at dive = 1 per set (ribs are shorter so they wrap the body without meeting) */
-      lenScale: [0.95, 0.95, 0.95] as number[],
+      lenScale: [1.5, 1.0, 1.2] as number[],
       /** extra roll (deg) of each plate about its own long axis at dive = 1 per set: tilts the shingles */
-      diveRoll: [8, 3, 175] as number[],
+      diveRoll: [0, 0, 0] as number[],
       /** dive-only offset (m) per plate index along the plate normal, so the plate nearer the front sits on top (louver stack) */
       layerStep: 0.012,
       /** body tuck at dive = 1 (all blended by eased dive, 0 = exactly the flying body) */
@@ -273,7 +277,7 @@ export const config = {
         /** hip x (m) of each leg, normally 0.095: legs together */
         legX: 0.075,
         /** grip targets (glider frame, left then right) the hands tuck to along the flanks */
-        gripTuck: [[-0.17, 0.02, -0.2], [0.17, 0.02, -0.2]] as [number, number, number][],
+        gripTuck: [[-0.15, 0.0, -0.2], [0.15, 0.0, -0.2]] as [number, number, number][],
         /** fraction of its height the spine plate, ridge, mount and fillets flatten to (retract under the cover) */
         hullFlatten: 0.85,
       },

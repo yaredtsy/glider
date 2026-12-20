@@ -9,6 +9,7 @@ import {
   DirectionalLight,
   GridHelper,
   HemisphereLight,
+  OrthographicCamera,
   PerspectiveCamera,
   Scene,
   Vector3,
@@ -65,7 +66,8 @@ const centre = box.getCenter(new Vector3())
 const R = Math.max(box.getSize(new Vector3()).length() * 0.5, 1)
 const dist = R * (sheet === 'single' ? 1.9 : 3.0)
 
-const cam = new PerspectiveCamera(35, 1, 0.05, 100)
+const ortho = q.get('ortho') === '1'
+const cam: PerspectiveCamera | OrthographicCamera = ortho ? new OrthographicCamera(-1, 1, 1, -1, 0.05, 100) : new PerspectiveCamera(35, 1, 0.05, 100)
 // camera directions from the centre, in the glider frame (forward -Z, up +Y, right +X)
 const dirs: Record<string, [number, number, number]> = {
   side: [1, 0.02, 0],
@@ -88,7 +90,14 @@ function label(text: string, x: number, y: number) {
 function cell(name: string, dir: [number, number, number], x: number, y: number, w: number, h: number, dive: number) {
   setState(dive)
   const v = new Vector3(...dir).normalize()
-  cam.aspect = w / h
+  if (cam instanceof PerspectiveCamera) cam.aspect = w / h
+  else {
+    const hh = R * 0.75
+    cam.left = -hh * (w / h)
+    cam.right = hh * (w / h)
+    cam.top = hh
+    cam.bottom = -hh
+  }
   cam.position.copy(centre).addScaledVector(v, dist)
   cam.up.set(0, 1, 0)
   cam.lookAt(centre)

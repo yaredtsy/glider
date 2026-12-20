@@ -3,13 +3,14 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
+  Object3D,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { computeWingPose, diveEase, diveRetract, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
+import { computeWingPose, diveBlend, diveEase, diveRetract, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { mats } from './materials'
 import { FEATHER_DEPTH, featherGeometry, flatPlate, unitStripX, unitStripZ } from './plates'
@@ -107,6 +108,7 @@ export function buildGlider(): GliderModel {
   const capGeo = new SphereGeometry(0.03, 8, 6)
 
   const feathers: FeatherRef[] = []
+  const sideScal: { scal: { obj: Object3D; x: number }[][]; boneGs: Group[]; shoulder: Group }[] = []
   const sideJoints: Group[][] = [] // per side: [shoulder, elbow, wrist]
 
   for (const s of [1, -1]) {
@@ -130,11 +132,14 @@ export function buildGlider(): GliderModel {
     shoulder.position.set(W.root[0], W.root[1], W.root[2])
     side.add(shoulder)
     const jg: Group[] = [shoulder]
+    const scal: { obj: Object3D; x: number }[][] = [[], [], []] // parts that slide along a bone when it telescopes
+    const boneGs: Group[] = []
     let parent = shoulder
     for (let b = 0; b < 3; b++) {
       if (b > 0) {
         const g = new Group()
         g.position.x = boneLen[b - 1]
+        scal[b - 1].push({ obj: g, x: boneLen[b - 1] })
         parent.add(g)
         parent = g
         jg.push(g)
@@ -142,23 +147,27 @@ export function buildGlider(): GliderModel {
       // knuckle + glowing joint ring ("gap joint")
       parent.add(new Mesh(knuckleGeo, mats.gunmetalSmooth), new Mesh(ringGeo, mats.cyan))
       // bone, armored leading edge, cyan glow lines
-      parent.add(new Mesh(boneGeo[b], mats.gunmetal))
+      const boneG = new Group() // bone mesh + fairing + glow lines: stretches along +X when the bone telescopes
+      parent.add(boneG)
+      boneGs.push(boneG)
+      boneG.add(new Mesh(boneGeo[b], mats.gunmetal))
       const fairing = new Mesh(fairingGeo[b], mats.armor)
       fairing.position.set(0, 0.002, -0.02)
       fairing.rotation.y = 0
-      parent.add(fairing)
+      boneG.add(fairing)
       const topLine = new Mesh(unitStripX, mats.cyan)
       topLine.scale.x = boneLen[b] * 0.86
       topLine.position.set(boneLen[b] * 0.5, 0.029, 0)
-      parent.add(topLine)
+      boneG.add(topLine)
       const leLine = new Mesh(unitStripX, mats.cyan)
       leLine.scale.x = boneLen[b] * 0.9
       leLine.position.set(boneLen[b] * 0.5, 0.012, -0.073)
-      parent.add(leLine)
+      boneG.add(leLine)
       if (b === 2) {
         const cap = new Mesh(capGeo, mats.gunmetalSmooth)
         cap.position.x = boneLen[2]
         parent.add(cap)
+        scal[2].push({ obj: cap, x: boneLen[2] })
       }
     }
     // feathers
@@ -182,6 +191,7 @@ export function buildGlider(): GliderModel {
         strip.position.set(st.width * 0.5, -(FEATHER_DEPTH / 2 + 0.0045), len * 0.4)
         rg.add(strip)
         bone.add(fg)
+        scal[st.bone].push({ obj: fg, x })
         feathers.push({
           group: fg,
           inner,
@@ -202,10 +212,12 @@ export function buildGlider(): GliderModel {
           const xm = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * ((i + 0.5) / (st.n - 1)))
           sl.position.set(xm, -0.03, 0.045)
           bone.add(sl)
+          scal[st.bone].push({ obj: sl, x: xm })
         }
       }
     })
     sideJoints.push(jg)
+    sideScal.push({ scal, boneGs, shoulder })
   }
 
   // ---- control sticks: spine front -> grips, recomputed every frame
@@ -241,6 +253,22 @@ export function buildGlider(): GliderModel {
       jg[0].quaternion.copy(pose.shoulder)
       jg[1].quaternion.copy(pose.elbow)
       jg[2].quaternion.copy(pose.wrist)
+    }
+    // dive-only rail slide of the shoulder and telescoping of each bone (identity at dive 0)
+    const D = config.glider.dive
+    const sb = rider.dive > 0 ? diveBlend(rider.dive, D.shoulder) : 0
+    for (const sd of sideScal) {
+      sd.shoulder.position.set(
+        W.root[0] + (D.slide[0] - W.root[0]) * sb,
+        W.root[1] + (D.slide[1] - W.root[1]) * sb,
+        W.root[2] + (D.slide[2] - W.root[2]) * sb,
+      )
+      for (let b = 0; b < 3; b++) {
+        const bb = rider.dive > 0 ? diveBlend(rider.dive, b === 0 ? D.shoulder : b === 1 ? D.elbow : D.wrist) : 0
+        const k = 1 + (D.boneScale[b] - 1) * bb
+        sd.boneGs[b].scale.x = k
+        for (const it of sd.scal[b]) it.obj.position.x = it.x * k
+      }
     }
     for (let i = 0; i < feathers.length; i++) {
       const f = feathers[i]

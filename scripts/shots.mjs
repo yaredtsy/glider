@@ -9,6 +9,7 @@ const DEFAULTS = [
   'packed:sheet=views&fold=0&pose=0&dive=0',
   'dive1:sheet=views&fold=1&pose=1&dive=1',
   'diveseq:sheet=seq',
+  'front:dive=1&view=front&ortho=1',
 ]
 const shots = (process.argv.slice(2).length ? process.argv.slice(2) : DEFAULTS).map((s) => {
   const i = s.indexOf(':')

@@ -33,7 +33,23 @@ of the head spreads the entry over time and cuts the peak load. This is why the 
 
 ## 2. The dive shape (DIVE keyframe)
 
-**Revision 3 (user direction, replaces the prow-ahead-of-the-head idea).** The wings wrap the WHOLE
+**Revision 4 (user sketch `docs/refs/07-dive-front-sketch.png`, front view from the head; this is
+the current target).** Seen head-on, each wing is a three-segment bracket around the body, made of
+straight lines:
+
+- Humerus: from near the spine, just above the back, up and outward to the upper corner.
+- Forearm: from the upper corner down and outward to the widest corner, at about back level.
+- Hand: from the widest corner down and inward to a tip below the belly.
+- Gaps stay open at the top centre (between the two humerus roots) and under the belly (between
+  the two hand tips).
+- Measured from the sketch (torso width = 1 unit, about 0.45 m): root 0.07 out and 0.18 above the
+  back; upper corner 0.68 out and 0.54 above the back; widest corner 1.09 out at back level; tip
+  0.58 out and 0.2 to 0.35 below the belly. The total span is about 2.2 torso widths.
+- The bone frame sits at the face, angled a little forward so the corners lead. The corners and
+  armored bone edges cut the water. The plates trail aft from each bone along the body, making an
+  open six-facet hull, like a cage.
+
+**Revision 3 (superseded by revision 4).** The wings wrap the WHOLE
 body, not only the head. Like an eagle stoop, the bent wing joints are the front-most points and cut
 the water, and the rest of each wing folds back along the body:
 
