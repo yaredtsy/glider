@@ -16,8 +16,9 @@ export const BRAKE_KEY = 'KeyX'
  *   Glider      W / S   pitch up / down          A / D   lean + turn left / right
  *   Tow boat    Shift (hold) accelerate, release = throttle falls off and the boat coasts     X  brake / reverse
  *               Left / Right  steer
- *               Down  dive (floods the ballast, pitches the dive planes down)
- *               Up    climb / surface (blows the ballast, pitches up). On the surface Up does nothing.
+ *               Down  pitch the nose down (a pitch RATE, like the glider's W / S); the boat goes where its nose points
+ *               Up    pitch the nose up. On the surface Up does nothing. On release the attitude is HELD (no auto-level);
+ *                     out of the water nothing steers the boat (a steep fast exit is a ballistic jump). The ballast is automatic.
  *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
  *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)
  *   C camera · R reset · P pause · ` debug panel

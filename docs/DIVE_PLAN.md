@@ -133,7 +133,42 @@ that exists now changes.
   rider settles about at the boat depth (it can go a little deeper than the boat's soft floor); the water current is not subtracted
   from the hull relative velocity (sea state 0.2 only so far).
 
+- Stage 2c done (boat flies by PITCH, like a submarine / the glider; `boatDive.test.ts` rewritten, 17 tests; `riderDive.test.ts` 10
+  tests, 134 in all). Delivered:
+  - Down / Up are a pitch RATE (60 deg/s) on an attitude target (+-60 deg); the dive planes (real hydrofoils, PD with 1/v gain
+    scheduling) fly the hull to it. On release the pilot HOLDS the attitude (no auto-level, no depth hold). The boat goes where its
+    nose points: the cross-flow drag acts aft of the centre (`alignOffset`), a weathervane, so the velocity follows the nose within
+    about 10 deg. On the surface Up does nothing; Down pitches a planing boat into the water (planes live while Down is held).
+  - The ballast is automatic: Down on the surface floods toward neutral (fill 0.955), under water it stays neutral, nose-up and
+    shallower than 6 m, or out of the water, it blows (1.5 fill/s), surfaced it blows empty. A low-speed fallback (below 1.5 m/s the
+    planes cannot fly the boat) trims the fill by the held pitch, so a standstill boat sinks / rises slowly.
+  - Under-water top speed 12 m/s (`dragForwardSub` 150 -> 36).
+  - Depth limits: soft, rate-limited pull-up. The descent rate is limited to margin / 1.0 s, margin = min(water under the hull above
+    `seabed.clearance`, looking 1.25 and 2.5 s ahead along the velocity; room above `maxDepth` 22 m). The lowest allowed pitch rises
+    from steep-down through level to nose-up as the margin runs out. No clamp.
+  - A steep fast exit is a REAL jump: out of the water there is no plane authority, no attitude hold, no air-control assist and no
+    lingering smoothed water force (the boat has a `dived` projectile flag until it has floated 1.5 s). Apex = v^2 sin^2 / 2g within
+    15 % (tested), no torque, no thrust. The heave dashpots are scaled by 0.1 while a projectile (they would brake a 10 m/s exit with
+    20+ kN). A shallow (10 deg) exit surfaces and planes with a small hop.
+  - Landing: the attitude is whatever the arc left. A nose-first landing (about -38 deg at 15 m/s) plunges 2.7 m and bobs back up and
+    planes; it does not tumble because a boat that has been under counts as a fully submerged hull for the centre of buoyancy (righting
+    moment) even with empty tanks. Before that fix it looped over (tilt 136 deg) and floated inverted-ish. Landing bounces 1 to 2
+    times (the dashpots are low, on purpose).
+  - Rider: `riderDive.test.ts` flies the boat to attitudes (a skilled player: -20 deg to 6 m, level, +10 deg out, throttle 0.2 while
+    surfacing). Rope peak 3.1 kN in the loop and 3.9 kN in a 45 deg jump (limit 8). Retuned: `softLineSpeed` 9 -> 14 (the boat is now
+    12 m/s under water; the soft wet line is for the entry transient from planing speed). Speeds in the tests are now about 12 m/s.
+    A boat at 11 m/s surfacing with the throttle at 0.4 made the folded rider porpoise at the surface and crash on reopening (same
+    as before at that speed; the old boat just never got there): ease off to about 0.2 while surfacing.
+
 ## Decisions (user, 2026-12-20)
+
+**Stage 2c (user, later the same day): the boat dives by PITCH, like flight, not like an elevator.** "its going to be like submarine or
+Avatar: The Way of Water, the gliding and swiming thing they ride, the jet ski, should not go down and up like elevtor, its like the
+glider when i press down it nose goes down start moving that direction when up also". Then: "the boat should go where its pointed no
+leveles out, unless outside up does not do anything, but if jet comes up stright it wont level instalty it must jump if its has
+momtem its chalenge fro user to control how to get out smothly". So: Down / Up change the pitch at a rate, the pilot holds the
+attitude on release (no auto-level, no depth hold), out of the water nothing steers and a steep fast exit is a ballistic jump; the
+ballast is automatic (never the player's). The text below about arrows flooding / blowing the tanks is superseded.
 
 **The tow boat dives too.** When the rider goes under water, the boat goes under with him and keeps
 towing on the rope. Controls:

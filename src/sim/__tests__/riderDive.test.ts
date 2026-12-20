@@ -90,7 +90,15 @@ function place(s: Sim, alt: number, speed: number, sink: number, bankDeg: number
   b.angVel.set(0, 0, 0)
 }
 
-/** One full dive loop: the boat dives (hold depth), then surfaces; returns what happened. */
+/** The boat's Up / Down are a pitch RATE with an attitude hold (no auto-level). A skilled player flies it to an attitude: this drives the
+ *  dive axis proportionally toward `deg` (nose-up +), which is what holding the key until the nose is there and releasing does. */
+const flyPitch = (s: Sim, deg: number) => {
+  const err = deg - s.boat.pitch / (Math.PI / 180)
+  s.game.input.depthCmd = Math.abs(err) < 1.5 ? 0 : Math.max(-1, Math.min(1, err / 4))
+}
+
+/** One full dive loop: the boat dives at -20 deg to about 6 m, levels out (attitude hold, level), then climbs out at a shallow +10 deg
+ *  and surfaces; returns what happened. */
 function loop(s: Sim) {
   const { g, boat, rider, tow, game } = s
   const r = {
@@ -120,19 +128,23 @@ function loop(s: Sim) {
     if (DEBUG && Math.round(s.time() * 60) % 30 === 0)
       console.log(`${s.time().toFixed(1)} ${phase} boat d=${boat.depth.toFixed(1)} v=${boat.speed.toFixed(1)} | g alt=${g.altitude.toFixed(1)} vy=${g.body.vel.y.toFixed(1)} as=${g.airspeed.toFixed(1)} dive=${rider.dive.toFixed(2)} T=${tow.rope.peakTension.toFixed(0)} ${game.state}`)
   }
-  game.input.depthCmd = -1
-  s.run(14, each)
+  s.run(14, () => {
+    flyPitch(s, boat.depth < 6 ? -20 : 0)
+    each()
+  })
   phase = 'hold'
-  game.input.depthCmd = 0
-  s.run(8, each)
-  // surface: ease the throttle while the rider is dragged up, full throttle again once it has reopened
+  s.run(8, () => {
+    flyPitch(s, 0)
+    each()
+  })
+  // surface at a shallow angle: ease the throttle while the rider is dragged up, full throttle again once it has reopened
   phase = 'up'
-  game.input.depthCmd = 1
-  game.input.leverDir = 0.4
+  game.input.leverDir = 0.2
   const t0 = s.time()
   s.run(
     20,
     () => {
+      flyPitch(s, 10)
       each()
       if (rider.diveTarget === 0 && r.reopenTime < 0) {
         r.reopenTime = s.time() - t0
@@ -142,8 +154,8 @@ function loop(s: Sim) {
     () => rider.dive === 0 && g.altitude > 1,
   )
   phase = 'after'
-  game.input.depthCmd = 0
   game.input.leverDir = 1
+  game.input.depthCmd = 0 // hands off once it is out
   s.run(14, each)
   return r
 }
@@ -161,12 +173,12 @@ describe('Rider dive: the full loop', () => {
     expect(r.crashed).toBe(false)
     expect(r.badState).toBe(false) // never a splashdown restart or a wipeout on the way
     expect(r.maxT).toBeLessThan(config.rope.maxTension)
-    // under water the rider moves with the boat (about 6 m/s), not wildly
+    // under water the rider moves with the boat (about 12 m/s), not wildly
     const avg = r.speeds.reduce((a, b) => a + b, 0) / Math.max(1, r.speeds.length)
     expect(r.speeds.length).toBeGreaterThan(60)
-    expect(avg).toBeGreaterThan(4.5)
-    expect(avg).toBeLessThan(7.5)
-    expect(Math.max(...r.speeds)).toBeLessThan(9)
+    expect(avg).toBeGreaterThan(9)
+    expect(avg).toBeLessThan(13.5)
+    expect(Math.max(...r.speeds)).toBeLessThan(16)
     // boat surfaced: the rider breached (> 1 m above the water), the wings reopened, and it is flying again
     expect(r.reopenTime).toBeGreaterThan(0)
     expect(r.breachAlt).toBeGreaterThan(1)
@@ -209,23 +221,22 @@ describe('Rider dive: the full loop', () => {
 })
 
 describe('Rider dive: rope under water', () => {
-  it('towed at about 6 m/s, 8 s: tension well under maxTension, soft line not engaged, speed near the boat speed', () => {
+  it('towed at about 12 m/s, 8 s: tension well under maxTension, soft line not engaged, speed near the boat speed', () => {
     const s = towed(30)
-    s.game.input.depthCmd = -1
-    s.run(12)
-    s.game.input.depthCmd = 0
+    s.run(14, () => flyPitch(s, s.boat.depth < 6 ? -20 : 0))
     let maxT = 0
     let softSeen = false
     const speeds: number[] = []
     s.run(8, () => {
+      flyPitch(s, 0)
       maxT = Math.max(maxT, s.tow.rope.peakTension)
       if (s.tow.rope.EAEff < config.rope.EA * 0.9) softSeen = true
       speeds.push(s.g.body.vel.length())
     })
     expect(s.g.folded).toBe(true)
     expect(s.g.altitude).toBeLessThan(-1)
-    expect(s.boat.speed).toBeGreaterThan(5)
-    expect(s.boat.speed).toBeLessThan(7.5)
+    expect(s.boat.speed).toBeGreaterThan(10.5)
+    expect(s.boat.speed).toBeLessThan(13.5)
     expect(maxT).toBeLessThan(0.5 * config.rope.maxTension)
     expect(softSeen).toBe(false)
     const avg = speeds.reduce((a, b) => a + b, 0) / speeds.length
@@ -320,5 +331,34 @@ describe('Rider dive: surface behaviour is unchanged', () => {
     expect(target).toBe(0)
     expect(maxDive).toBe(0)
     expect(s.g.folded).toBe(false)
+  })
+})
+
+describe('Rider dive: the boat jumps out of the water', () => {
+  it('a steep (45 deg) boat exit is a ballistic jump of several metres: the rope stays under maxTension, the rider does not crash, reopens and flies on', () => {
+    const s = towed(30)
+    const { boat, g, tow, game, rider } = s
+    s.run(14, () => flyPitch(s, boat.depth < 8 ? -20 : 0))
+    s.run(4, () => flyPitch(s, 0))
+    let maxT = 0
+    let crashed = false
+    let bad = false
+    let boatPeak = -99
+    let nan = false
+    s.run(14, () => {
+      flyPitch(s, 45)
+      maxT = Math.max(maxT, tow.rope.peakTension)
+      if (g.crashed || game.state === 'CRASHED') crashed = true
+      if (game.state !== 'TOWED') bad = true
+      boatPeak = Math.max(boatPeak, boat.body.pos.y)
+      if (!Number.isFinite(g.body.pos.x + boat.body.pos.y + tow.rope.pathLength)) nan = true
+    })
+    expect(nan).toBe(false)
+    expect(boatPeak).toBeGreaterThan(4) // a real jump
+    expect(crashed).toBe(false)
+    expect(bad).toBe(false)
+    expect(maxT).toBeLessThan(config.rope.maxTension)
+    expect(rider.dive).toBe(0)
+    expect(game.state).toBe('TOWED')
   })
 })

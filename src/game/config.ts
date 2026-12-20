@@ -97,39 +97,48 @@ export const config = {
     /** roll torque per (yawRate * speed); banks into the turn */
     lean: 20,
     /**
-     * BALLAST TANKS (stage 2, dive mode). A fill 0..1 of sea water adds weight (a real downward force at the centre of mass,
-     * not extra inertia). ArrowDown floods, ArrowUp blows.
+     * BALLAST TANKS (dive mode). A fill 0..1 of sea water adds weight (a real downward force at the centre of mass,
+     * not extra inertia). The PLAYER NEVER DRIVES THE BALLAST (stage 2c): the pilot layer floods toward neutral buoyancy as the hull
+     * goes under, holds neutral while submerged, and blows when the boat surfaces. The planes and the thrust do the flying.
      * Arithmetic: the hull buoyancy springs saturate at hullMaxDepth, so the most the hull can ever float is
      *   Bmax = n * k * hullMaxDepth = (m g / draft) * hullMaxDepth = 350 * 9.81 / 0.25 * 1.0 = 13.7 kN  (= 1400 kg of water).
      * The hull itself weighs 350 kg, so it is neutrally buoyant when the tanks hold 1400 - 350 = 1050 kg.
-     * mass = 1100 kg: a FULL tank is 50 kg (490 N, 3.6 % of Bmax) heavier than neutral, so a fully submerged boat sinks
-     * slowly (about 0.7 m/s, drag-limited). The neutral fill is fNeutral = (Bmax - m) / mass = 0.955.
+     * mass = 1100 kg: a FULL tank is 50 kg (490 N, 3.6 % of Bmax) heavier than neutral. The neutral fill is fNeutral = (Bmax - m) / mass = 0.955.
      * The tanks sit at the centre of mass. The boat's rigid-body mass stays 350 (the tanks only add weight).
      */
     ballast: {
       mass: 1100,
-      /** fill per second while ArrowDown is held (full in 4 s) */
-      floodRate: 0.25,
-      /** fill per second while ArrowUp is held (compressed air blows faster than the sea floods in) */
-      blowRate: 0.5,
-      /** fill per second at which a surfaced boat with no dive command blows its tanks back to 0 */
-      surfaceBlowRate: 0.1,
-      /** DEPTH HOLD (pilot layer, no key held under water): trims the tank valves toward fNeutral.
-       *  fill target = fNeutral + trim - holdKp * (depth - holdDepth) + holdKd * verticalSpeed. Per metre of error and per m/s. */
-      holdKp: 0.03,
-      holdKd: 0.12,
-      /** integral trim (fill per m s of depth error, clamped to +-0.15 fill): removes the steady drift */
-      holdKi: 0.01,
+      /** fill per second while flooding toward neutral (the dive pitch needs the hull heavy within about a second) */
+      floodRate: 1.0,
+      /** fill per second while blowing (compressed air) when the boat is surfacing or out of the water: the tanks must be empty by the
+       *  time a steep exit leaves the water, or the stored water (weight, not inertia) would pull the jump down harder than 1 g */
+      blowRate: 1.5,
+      /** fill per second at which a surfaced boat blows its tanks back to 0 */
+      surfaceBlowRate: 0.7,
+      /** the pilot starts flooding when the nose is held below this (deg, as a magnitude) with Down pressed: the dive intent on the surface */
+      floodPitchDeg: 4,
+      /** surfacing: with the nose up (pitch target above surfaceBlowPitchDeg) and the centre shallower than blowDepth (m) the tanks blow
+       *  so the hull arrives at the surface light enough to float and plane. Deeper than blowDepth the ballast stays neutral whatever the keys do. */
+      blowDepth: 6,
+      surfaceBlowPitchDeg: 4,
+      /** LOW-SPEED TRIM (fallback below about lowSpeed m/s, where the planes are too weak to fly the boat): the valves trim the fill
+       *  around neutral by intentFill x (held pitch / max pitch), nose down = heavy. A standstill boat held nose-down sinks slowly
+       *  (at most 4.5 % of the buoyancy = 490 N), nose up it rises slowly. Fades out above lowSpeed + lowSpeedBand. */
+      intentFill: 0.045,
+      lowSpeed: 1.5,
+      lowSpeedBand: 2.5,
     },
-    /** DIVE (stage 2): everything that only matters with the hull under water */
+    /** DIVE (stage 2 / 2c): everything that only matters with the hull under water */
     dive: {
-      /** soft depth floor (m below the surface, measured at the centre of mass): the pilot overrides toward pitch-up and
-       *  blows the tanks, fully from maxDepth, starting floorBand metres above it. No hard clamp. */
-      maxDepth: 8,
-      floorBand: 1.5,
-      /** the hull counts as "deep" (fully under: planing lift off, drag fully wetted, planes live, buoyancy force moves up to the
-       *  hull centre) by how far its TOP corners are below the surface: 0 at deepStart (m), 1 at deepStart + deepRamp. Using the
-       *  top means a boat riding waves never trips it. */
+      /** DEPTH LIMITS. The boat keeps `seabed.clearance` of water under it (measured from the hull bottom to the sea bed under the boat
+       *  and a little ahead along its velocity) and stays above maxDepth (m below the surface, centre of mass). Both are soft:
+       *  the pilot limits the descent RATE to (margin / limitTau) so the pitch eases toward level and then climbs; there is no clamp. */
+      maxDepth: 22,
+      limitTau: 1.0,
+      /** the sea-bed lookahead (s) along the boat's velocity */
+      lookAhead: 2.5,
+      /** the hull "deep" factor: by how far its TOP corners are below the surface: 0 at deepStart (m), 1 at deepStart + deepRamp. Using
+       *  the top means a boat riding waves never trips it. */
       deepStart: 0,
       /** ... and only with the ballast fill above this (it ramps in from 0): a surface boat with empty tanks that a big wave washes over is
        *  still a planing boat (sea state 1 has 3 m crests) */
@@ -137,34 +146,47 @@ export const config = {
       deepRamp: 0.4,
       /** ArrowUp does nothing unless the centre of mass is deeper than this (m): on the surface only ArrowDown works */
       surfaceDepth: 0.25,
-      /** fully wetted forward drag (N s^2/m^2) = 1/2 rho Cd A = 0.5 * 1025 * 0.29 * 1.0 m^2 front area. With ~5.5 kN of
-       *  thrust this puts the under-water top speed near 6 m/s */
-      dragForwardSub: 150,
-      /** fully wetted vertical (cross-flow) drag (N s^2/m^2): 0.5 * 1025 * 0.45 * 3.8 m^2 plan area */
+      /** fully wetted forward drag (N s^2/m^2). With about 5.5 kN of thrust (maxThrust + speedHoldMax) the under-water top speed is
+       *  sqrt((5500 - linear drag) / 36) = about 12 m/s. (A 1 m^2 front area with Cd 0.07 is a very clean hull; it is the game-feel number.) */
+      dragForwardSub: 36,
+      /** fully wetted vertical (cross-flow) drag (N s^2/m^2): 0.5 * 1025 * 0.45 * 3.8 m^2 plan area. Together with the hull alignment
+       *  below it makes the velocity follow the nose. */
       dragVerticalSub: 900,
+      /** HULL ALIGNMENT: the vertical (and lateral, under water) cross-flow force acts at this local z (+ aft) so a velocity that is off
+       *  the nose makes a weathervane torque (the hull is stable like an arrow, the velocity follows the nose). */
+      alignOffset: 0.5,
+      /** lateral cross-flow drag fully under water (N s^2/m^2): a submerged hull has no keel lift, the sides push against the water */
+      dragLateralSub: 700,
       /** height (m, local) of the centre of buoyancy of the fully submerged hull = the hull volume centre (0.15 above the
        *  centre of mass). The buoyancy samples sit at the bottom (-0.3); the force moves up to here as the hull goes under,
        *  which gives a righting moment (otherwise the boat is upside-down-stable under water) */
       centreOfBuoyancyY: 0.15,
-      /** pilot: the depth command sets this target pitch (deg, - is nose down) */
-      pitchCmdDeg: 20,
+      /** PITCH CONTROL (like the glider's stick, but an ATTITUDE HOLD): ArrowDown / ArrowUp command a pitch RATE (deg/s) on the attitude
+       *  target, limited to +-pitchMaxDeg. On release the pilot holds the attitude the hull has; it never levels the boat or holds a depth. */
+      pitchRateDeg: 60,
+      pitchMaxDeg: 60,
       /** pilot PD on pitch error (rad of plane deflection per rad) and rate (per rad/s) */
-      pitchKp: 1.2,
+      pitchKp: 3,
       pitchKd: 1.0,
-      /** gain scheduling: the plane command is scaled by (refSpeed / speed)^2 above this speed (m/s), so the loop gain does
-       *  not grow with dynamic pressure */
+      /** gain scheduling: the plane command is scaled by (refSpeed / speed)^schedPow above this speed (m/s). Dynamic pressure grows
+       *  with speed^2, so a power of 2 would keep the loop gain constant; 1 keeps more authority at planing speed (the hull
+       *  buoyancy fights a nose-down pitch on the surface) and the loop still has margin at the 12 m/s under-water top speed. */
       refSpeed: 6,
-      /** surfacing: the tanks are blown only while the boat rises slower than this (m/s). It lets the hull arrive at the
-       *  surface at a sane speed (the real buoyancy spring takes the rest) */
-      ascentMax: 2.5,
+      schedPow: 1,
+      /** a boat that has been under water counts as a PROJECTILE out of the water (no air-control assist) until it has floated on the
+       *  surface this long (s) */
+      dwellMax: 1.5,
+      /** while a projectile (see dwellMax) the heave dashpots (buoyancy and heaveDamp) are scaled by this: they are wave-radiation damping
+       *  and would brake a 10 m/s exit with 20+ kN. A landing is then cushioned by buoyancy and the cross-flow drag only. */
+      exitDampFactor: 0.1,
     },
     /** Dive planes: a bow pair and a stern pair of small hydrofoils. Lift = 1/2 rho v^2 S CL(alpha), alpha = deflection - w/u.
-     *  They only work when wet (and the hull is deep): on the surface they are stowed. */
+     *  They are wet-gated by their own depth and work when the hull is deep or the pilot is steering the attitude (they sit at hull-bottom height so a planing boat can use them at the surface). */
     planes: {
       /** local position of each pair: z (- is forward), y, and they are mirrored left/right so only the lift matters */
       bowZ: -1.1,
       sternZ: 1.35,
-      y: -0.1,
+      y: -0.3,
       /** total area of one pair (m^2) */
       area: 0.12,
       /** lift slope (per rad, low aspect ratio) and the stall limit of CL */
@@ -441,8 +463,8 @@ export const config = {
       hullZ: [-0.8, -0.3, 0.2] as [number, number, number],
       /** trim angle of attack (deg) of the dive planes with no input: about zero lift (the zero-lift offset alpha0Deg is 2), so the folded rider is neutral */
       trimDeg: 1,
-      /** a folded rider keeps the stiff line under water, except while the boat is still faster than this (m/s): the entry transient, where the soft (wet) line takes the snatch */
-      softLineSpeed: 9,
+      /** a folded rider keeps the stiff line under water, except while the boat is still faster than this (m/s; above the 12 m/s under-water top speed of the boat): the entry transient, where the soft (wet) line takes the snatch */
+      softLineSpeed: 14,
       /** cap (x air value) on the angular damping scale in water: a damping scaled by rho would be unstable at 60 Hz */
       dampMax: 2.5,
       /** open wing (or still folding) AND the dive is on (boat under water or rider mid fold): a sink rate above this (m/s) at water contact is a wipeout */
