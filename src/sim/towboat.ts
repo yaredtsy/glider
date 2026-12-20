@@ -34,6 +34,9 @@ const _g = new Vector3()
 const _dir = new Vector3()
 const _pt = new Vector3()
 const AXIS_Y = new Vector3(0, 1, 0)
+const _pf = new Vector3()
+const _pv = new Vector3()
+const _pl = new Vector3()
 
 /**
  * Unmanned remote-controlled tow boat: rounded pod hull, water-jet nozzle at the stern,
@@ -43,7 +46,7 @@ const AXIS_Y = new Vector3(0, 1, 0)
 export class TowBoat {
   readonly body: RigidBody
   /** Input targets in [-1, 1]. The sim reads these every step (throttle: +W / -S, steer: +right). */
-  readonly controls = { throttle: 0, steer: 0 }
+  readonly controls = { throttle: 0, steer: 0, /** dive axis: -1 dive (ArrowDown), +1 climb (ArrowUp), 0 hold */ depthCmd: 0 }
 
   /** Smoothed values actually applied (also used by the mesh/HUD). */
   throttle = 0
@@ -70,6 +73,26 @@ export class TowBoat {
   private immersionInit = false
   /** the same immersion, slowly averaged: a deeply heeled turn wets more hull than the straight-run reference */
   private immersionSlow = 0
+
+  // --- DIVE telemetry / pilot state (stage 2)
+  /** ballast tank fill 0..1 (water adds weight, see config.towboat.ballast) */
+  ballast = 0
+  /** depth of the centre of mass below the water surface (m, negative = above it) */
+  depth = 0
+  /** 0..1: how far under the hull is (planing off, drag fully wetted, planes live) */
+  deep = 0
+  /** the depth command after the surface gate and the soft depth floor, -1..1 */
+  depthCmdEff = 0
+  /** plane deflection (rad, + = leading edge up on the bow pair; the stern pair is driven the opposite way) */
+  planeAngle = 0
+  /** pitch attitude (rad, + = nose up) and the target the pilot is flying to */
+  pitch = 0
+  pitchTarget = 0
+  /** depth hold: true while a depth is latched, and that depth (m) */
+  holding = false
+  holdDepth = 0
+  /** integral trim of the depth hold (fill) */
+  holdTrim = 0
 
   readonly points: Vector3[]
   private buoyancy: BuoyancyParams = { k: 0, dampingVertical: 0, dampingHorizontal: 0, maxDepth: 0 }
@@ -113,6 +136,115 @@ export class TowBoat {
     this.immersion = 0
     this.immersionInit = false
     this.immersionSlow = 0
+    this.ballast = 0
+    this.depth = 0
+    this.deep = 0
+    this.depthCmdEff = 0
+    this.planeAngle = 0
+    this.pitch = 0
+    this.pitchTarget = 0
+    this.holding = false
+    this.holdDepth = 0
+    this.holdTrim = 0
+    this.controls.depthCmd = 0
+  }
+
+  /** Ballast fill at which the fully submerged hull is exactly neutral (see config.towboat.ballast). */
+  get neutralFill() {
+    const c = config.towboat
+    const bMax = (c.mass * c.hullMaxDepth) / config.buoyancy.draft // kg of water the saturated buoyancy supports
+    return clamp((bMax - c.mass) / c.ballast.mass, 0, 1)
+  }
+
+  /**
+   * PILOT LAYER, tank valves. Decides the ballast fill from the depth command. It only moves valves (the ballast is a real
+   * weight); it never pushes the hull itself.
+   *  - ArrowDown floods, ArrowUp blows (rate-limited by the ascent speed so the boat arrives at the surface gently).
+   *  - On the surface ArrowUp does nothing, and with no command a surfaced boat blows its tanks back to 0.
+   *  - Under water with no command: DEPTH HOLD. The depth is latched when the keys are released, and the valves trim the fill
+   *    around the neutral fill: fill = fNeutral - kp (depth - latched) + kd (vertical speed).
+   *  - The soft floor blends the command toward +1 (blow + pitch up) over the last floorBand metres above maxDepth.
+   */
+  private pilotBallast(dt: number) {
+    const c = config.towboat
+    const dv = c.dive
+    const bl = c.ballast
+    let cmd = clamp(this.controls.depthCmd, -1, 1)
+    if (cmd > 0 && this.depth < dv.surfaceDepth) cmd = 0 // on the surface only ArrowDown does anything
+    const floor = smooth01((this.depth - (dv.maxDepth - dv.floorBand)) / dv.floorBand)
+    cmd += (1 - cmd) * floor
+    this.depthCmdEff = cmd
+    const vy = this.body.vel.y
+    if (cmd < -0.02) {
+      this.holding = false
+      this.ballast = clamp(this.ballast + bl.floodRate * -cmd * dt, 0, 1)
+    } else if (cmd > 0.02) {
+      this.holding = false
+      const gate = clamp((dv.ascentMax - vy) / (0.5 * dv.ascentMax), 0, 1)
+      this.ballast = clamp(this.ballast - bl.blowRate * cmd * gate * dt, 0, 1)
+    } else if (this.deep < 0.3) {
+      // surfaced or awash, nothing commanded: blow the tanks slowly back to empty
+      this.holding = false
+      this.ballast = approach(this.ballast, 0, bl.surfaceBlowRate, dt)
+    } else {
+      if (!this.holding) {
+        this.holding = true
+        this.holdDepth = this.depth
+        this.holdTrim = 0
+      }
+      // the integral term trims out the small mismatch between the ideal neutral fill and the real hull (waves, pitch)
+      const err = this.depth - this.holdDepth
+      this.holdTrim = clamp(this.holdTrim - bl.holdKi * err * dt, -0.15, 0.15)
+      const target = clamp(this.neutralFill + this.holdTrim - bl.holdKp * err + bl.holdKd * vy, 0, 1)
+      this.ballast = approach(this.ballast, target, target > this.ballast ? bl.floodRate : bl.blowRate, dt)
+    }
+  }
+
+  /**
+   * DIVE PLANES. Pilot layer: the depth command sets a target pitch (+-pitchCmdDeg), a PD loop (gain-scheduled by 1/v^2) turns
+   * the pitch error into a plane deflection. The planes themselves are real hydrofoils: lift = 1/2 rho V^2 S CL(alpha) at the
+   * plane's point, perpendicular to the water-relative velocity there. Bow pair deflected up, stern pair down = nose up.
+   * They are stowed (no force) unless the hull is deep, and each is wet-gated by its own depth.
+   */
+  private divePlanes(dt: number, t: number) {
+    const c = config.towboat
+    const dv = c.dive
+    const pc = c.planes
+    const b = this.body
+    // pitch attitude (nose up +) and pitch rate (about the body x axis)
+    _dir.set(0, 0, -1).applyQuaternion(b.quat)
+    this.pitch = Math.asin(clamp(_dir.y, -1, 1))
+    const dMax = (pc.maxDeg * Math.PI) / 180
+    this.pitchTarget = (this.depthCmdEff * dv.pitchCmdDeg * Math.PI) / 180
+    const u = Math.max(this.forwardSpeed, 0)
+    const sched = u > dv.refSpeed ? (dv.refSpeed * dv.refSpeed) / (u * u) : 1
+    const cmd = clamp((dv.pitchKp * (this.pitchTarget - this.pitch) - dv.pitchKd * _wLoc.x) * sched, -dMax, dMax)
+    this.planeAngle = approach(this.planeAngle, cmd, pc.rate, dt)
+    if (this.deep < 0.001) return
+    for (let k = 0; k < 2; k++) {
+      const delta = k === 0 ? this.planeAngle : -this.planeAngle // bow, stern
+      _pl.set(0, pc.y, k === 0 ? pc.bowZ : pc.sternZ)
+      b.localToWorld(_pl, _p)
+      const wet = clamp((heightAt(_p.x, _p.z, t) - _p.y) / pc.wetRamp, 0, 1) * this.deep
+      if (wet <= 0) continue
+      b.pointVelocity(_p, _pv)
+      waterVelocityAt(_p.x, _p.z, t, _wv)
+      _pv.x -= _wv.x
+      _pv.y -= _wv.y
+      _pv.z -= _wv.z
+      b.worldToLocalDir(_pv, _pf)
+      const pu = -_pf.z // forward flow speed over the plane
+      const pw = _pf.y // vertical (+ up)
+      if (pu < 0.2) continue
+      const q2 = pu * pu + pw * pw
+      const alpha = delta - Math.atan2(pw, pu)
+      const cl = pc.clMax * Math.tanh((pc.clAlpha * alpha) / pc.clMax)
+      const lift = 0.5 * pc.rho * q2 * pc.area * cl * wet
+      const inv = 1 / Math.sqrt(q2)
+      // perpendicular to the velocity, upward: (0, u, w) / |V| in the local frame (velocity direction is (0, w, -u))
+      _t.set(0, pu * inv * lift, pw * inv * lift)
+      b.addForceAtPoint(b.dirToWorld(_t, _fw), _p)
+    }
   }
 
   /** Advance one fixed step including integration. `t` is world time. */
@@ -138,10 +270,27 @@ export class TowBoat {
     this.throttle = approach(this.throttle, tt, rising ? c.throttleRise : c.throttleFall, dt)
     this.steer = approach(this.steer, st, c.steerRate, dt)
 
-    // --- gravity + buoyancy
-    b.addForce(_g.set(0, -b.mass * g, 0))
+    // --- how deep (centre of mass below the unfiltered surface) and the pilot's tank valves
+    const dv = c.dive
+    this.depth = heightAt(b.pos.x, b.pos.z, t) - b.pos.y
+    // "deep" = the hull TOP is under (mean over four top corners, unfiltered surface): a boat riding waves never trips it
+    let topUnder = 0
+    for (let i = 0; i < 4; i++) {
+      _pt.set(i < 2 ? -0.5 * (c.width - 0.2) : 0.5 * (c.width - 0.2), c.bottomY + c.height, i % 2 === 0 ? -0.5 * (c.length - 0.4) : 0.5 * (c.length - 0.4))
+      b.localToWorld(_pt, _p)
+      topUnder += clamp((heightAt(_p.x, _p.z, t) - _p.y - dv.deepStart) / dv.deepRamp, 0, 1)
+    }
+    // ... and only with flooded tanks: an empty boat is a surface craft, however much green water crosses its deck
+    this.deep = smooth01(topUnder / 4) * smooth01(this.ballast / dv.deepMinFill)
+    this.pilotBallast(dt)
+    const deep = this.deep
+
+    // --- gravity (hull + ballast water) + buoyancy
+    b.addForce(_g.set(0, -(b.mass + this.ballast * c.ballast.mass) * g, 0))
     buoyancyParamsFor(b.mass, this.pts.length, { ...config.buoyancy, dampingRatio: c.hullDampingRatio, maxDepth: c.hullMaxDepth }, g, this.buoyancy)
     this.buoyancy.dampingHorizontal = 0 // horizontal water forces come from the hull drag model below
+    // the surface-wave heave dashpot is radiation damping: it is gone when fully under (cross-flow drag takes over)
+    this.buoyancy.dampingVertical *= 1 - deep
     // a planing hull rides the swell, not the chop: its footprint averages the surface along its heading
     _dir.set(0, 0, -1).applyQuaternion(b.quat)
     const hx = _dir.x
@@ -162,7 +311,7 @@ export class TowBoat {
       this.surfH[i] = surface(_p.x, _p.z, t)
     }
     let surfIdx = 0
-    applyBuoyancy(b, this.pts, this.buoyancy, t, () => this.surfH[surfIdx++])
+    applyBuoyancy(b, this.pts, this.buoyancy, t, () => this.surfH[surfIdx++], deep * (dv.centreOfBuoyancyY - c.bottomY))
 
     // wetness (smooth 0..1)
     let wet = 0
@@ -194,25 +343,29 @@ export class TowBoat {
     this.yawRate = b.angVel.y
 
     // planing factor
-    const plane = smooth01((fwd - c.planeStart) / (c.planeFull - c.planeStart))
+    // no planing lift once the hull is under
+    const plane = smooth01((fwd - c.planeStart) / (c.planeFull - c.planeStart)) * (1 - deep)
     // planing state: on plane and recently in the water (the smoothed immersion fades it out over a long flight)
     const pl = plane * smooth01(sw / 0.4)
     this.planing = pl
 
     // a planing hull keeps a roughly constant wetted area: its drag / lift / rudder follow speed and trim, not the
     // momentary wave contact of the point samples (which made the hull skip and the speed surge)
-    const wd = sw + (Math.max(c.planeWetFraction, this.immersionSlow) - sw) * pl
+    let wd = sw + (Math.max(c.planeWetFraction, this.immersionSlow) - sw) * pl
+    wd += (1 - wd) * deep // fully under: the whole hull is wet
 
     // --- hydrodynamic drag (body frame, water only)
     if (wd > 0) {
-      const qf = c.dragForward * (1 - (1 - c.planeDragFactor) * plane)
+      let qf = c.dragForward * (1 - (1 - c.planeDragFactor) * plane)
+      qf += (dv.dragForwardSub - qf) * deep
       const fz = -(c.dragForwardLinear + qf * Math.abs(_vLoc.z)) * _vLoc.z
-      const fy = -c.dragVertical * Math.abs(_vLoc.y) * _vLoc.y
+      const dragV = c.dragVertical + (dv.dragVerticalSub - c.dragVertical) * deep
+      const fy = -dragV * Math.abs(_vLoc.y) * _vLoc.y
       _f.set(0, fy, fz).multiplyScalar(wd)
       b.addForce(b.dirToWorld(_f, _fw))
       // heave damping: a dashpot at every hull point against the water's vertical motion (world axis, so the planing trim
       // angle cannot feed it; per point, so it also damps pitch/roll and cannot pitch-pole the hull)
-      const cp = (c.heaveDamp * sw) / this.pts.length
+      const cp = (c.heaveDamp * sw * (1 - deep)) / this.pts.length
       for (let i = 0; i < this.pts.length; i++) {
         b.localToWorld(this.pts[i], _p)
         b.pointVelocity(_p, _t)
@@ -236,7 +389,7 @@ export class TowBoat {
       // rudder/keel yaw (turns slowly with no throttle) and scripted lean into the turn
       const tauY = -c.rudder * this.steer * fwd * sw
       const speedAbs = Math.hypot(_vLoc.x, _vLoc.z)
-      const tauZ = c.lean * _wLoc.y * speedAbs * sw
+      const tauZ = c.lean * _wLoc.y * speedAbs * sw * (1 - deep) // the scripted lean fades out when submerged
       // angular water damping
       _t.set(-c.pitchDamp * _wLoc.x * sw, tauY - c.yawDamp * _wLoc.y * s, tauZ - c.rollDamp * _wLoc.z * sw)
       b.addTorque(b.dirToWorld(_t, _fw))
@@ -257,6 +410,9 @@ export class TowBoat {
       _t.addScaledVector(_fw, c.airLevel * air)
       b.addTorque(_t)
     }
+
+    // --- dive planes (pilot PD + real hydrofoil lift)
+    this.divePlanes(dt, t)
 
     // --- thrust at the nozzle (only while the nozzle is below the surface)
     b.localToWorld(this.nozzlePoint, _p)

@@ -12,8 +12,10 @@ export interface PlayerInput {
   pitch: number
   /** glider: D = +1 (right bank), A = -1 */
   roll: number
-  /** boat throttle key: ArrowUp held = +1 (accelerate), ArrowDown held = -1 (brake / reverse), released = 0 (throttle falls off) */
+  /** boat throttle key: Shift held = +1 (accelerate), X held = -1 (brake / reverse), released = 0 (throttle falls off) */
   leverDir: number
+  /** boat dive axis: ArrowDown = -1 (dive), ArrowUp = +1 (climb; does nothing on the surface) */
+  depthCmd: number
   /** boat steer: ArrowRight = +1 */
   steer: number
   /** winch: Q = +1 pay out, E = -1 reel in */
@@ -22,7 +24,7 @@ export interface PlayerInput {
   action: boolean
 }
 
-export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, steer: 0, winch: 0, action: false })
+export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, depthCmd: 0, steer: 0, winch: 0, action: false })
 
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
 const approach = (cur: number, target: number, rate: number, dt: number) => {
@@ -47,7 +49,7 @@ export class GameFlow {
   /** increments on every state change (camera auto-switch) */
   serial = 0
   readonly input: PlayerInput = makePlayerInput()
-  /** boat throttle, -1..1: ramps up while the arrow is held and falls back to 0 when it is released (no persistent lever) */
+  /** boat throttle, -1..1: ramps up while the throttle key (Shift) is held and falls back to 0 when it is released (no persistent lever) */
   throttle = 0
   /** smoothed glider axes */
   pitch = 0
@@ -71,7 +73,7 @@ export class GameFlow {
     this.pitch = this.roll = 0
     this.canLaunch = this.dockAvailable = false
     const inp = this.input
-    inp.pitch = inp.roll = inp.leverDir = inp.steer = inp.winch = 0
+    inp.pitch = inp.roll = inp.leverDir = inp.depthCmd = inp.steer = inp.winch = 0
     inp.action = false
   }
 
@@ -85,10 +87,10 @@ export class GameFlow {
   get prompt(): string {
     switch (this.state) {
       case 'RIDING':
-        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (↑)'
+        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (HOLD SHIFT)'
       case 'TOWED':
-        if (this.splashdown) return 'SPLASHDOWN — HOLD ↑ TO TAKE OFF'
-        if (this.lowTow) return 'SPEED UP — HOLD ↑'
+        if (this.splashdown) return 'SPLASHDOWN — HOLD SHIFT TO TAKE OFF'
+        if (this.lowTow) return 'SPEED UP — HOLD SHIFT'
         return this.dockAvailable ? 'SPACE — LAND ON BOAT' : ''
       case 'CRASHED':
         return 'WIPEOUT'
@@ -130,6 +132,7 @@ export class GameFlow {
     this.throttle = approach(this.throttle, thr, rate, dt)
     boat.controls.throttle = this.throttle
     boat.controls.steer = clamp(inp.steer, -1, 1)
+    boat.controls.depthCmd = clamp(inp.depthCmd, -1, 1)
 
     // ---- glider axes (smoothed)
     const flying = this.flying

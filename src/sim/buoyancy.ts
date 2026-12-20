@@ -17,6 +17,7 @@ const _p = new Vector3()
 const _v = new Vector3()
 const _w = new Vector3()
 const _f = new Vector3()
+const _up = new Vector3()
 const _wv = { x: 0, y: 0, z: 0 }
 
 /** Point-sample buoyancy. Forces are applied at each submerged point so roll/pitch emerge. */
@@ -27,6 +28,9 @@ export function applyBuoyancy(
   t: number,
   /** surface height at (x, z); defaults to the exact wave height */
   surface: (x: number, z: number, t: number) => number = heightAt,
+  /** the spring force is applied this far (m) above each sample point along the body's up axis. A fully submerged hull
+   *  has its centre of buoyancy at the volume centre, not at the hull bottom where the samples sit (0 = unchanged) */
+  raise = 0,
 ): void {
   for (let i = 0; i < localPoints.length; i++) {
     body.localToWorld(localPoints[i], _p)
@@ -38,6 +42,10 @@ export function applyBuoyancy(
     let fy = params.k * Math.min(depth, params.maxDepth) - params.dampingVertical * _w.y
     if (fy < 0) fy = 0 // water never pulls the hull down
     _f.set(-params.dampingHorizontal * _w.x, fy, -params.dampingHorizontal * _w.z)
+    if (raise !== 0) {
+      _up.set(0, raise, 0).applyQuaternion(body.quat)
+      _p.add(_up)
+    }
     body.addForceAtPoint(_f, _p)
   }
 }
