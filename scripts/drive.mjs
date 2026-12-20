@@ -1,7 +1,7 @@
 // Drives a real towed dive in the game page (sim stepped by script, rendered live) and screenshots milestones.
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-const root = process.argv[2]
+const root = process.argv[2] ?? process.cwd()
 const req = createRequire(root + '/package.json')
 const { createServer } = await import(pathToFileURL(req.resolve('vite')).href)
 const puppeteer = (await import(pathToFileURL(req.resolve('puppeteer-core')).href)).default
@@ -10,7 +10,7 @@ const server = await createServer({ root, server: { port: 0, host: '127.0.0.1' }
 await server.listen()
 const url = server.resolvedUrls.local[0]
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: process.env.CHROME_PATH ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome'),
   args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 })
 const page = await browser.newPage()

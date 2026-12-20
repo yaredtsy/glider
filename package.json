@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "shots": "node scripts/shots.mjs",
-    "drive": "node scripts/drive.mjs $PWD"
+    "drive": "node scripts/drive.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",
