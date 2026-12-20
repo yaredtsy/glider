@@ -33,6 +33,18 @@ of the head spreads the entry over time and cuts the peak load. This is why the 
 
 ## 2. The dive shape (DIVE keyframe)
 
+**Revision 3 (user direction, replaces the prow-ahead-of-the-head idea).** The wings wrap the WHOLE
+body, not only the head. Like an eagle stoop, the bent wing joints are the front-most points and cut
+the water, and the rest of each wing folds back along the body:
+
+- Shoulder -> humerus runs forward and up. The **elbow knuckles sit just ahead of and beside the
+  helmet**: they are the cutwater, with the armored fairing as the edge.
+- Elbow -> forearm runs back and down along the flank. Wrist near the hips. Hand runs back along the
+  thighs.
+- Feathers point aft and roll down (second plate hinge, along each plate's length) so they make the
+  hull's top and flanks from shoulders to thighs, overlapping front-over-back like hull plating.
+- The hands no longer meet ahead of the head. The primaries at the rear can act as stern planes.
+
 **Revision 2 (user direction, after the first shots).** The shape is an eagle stoop that covers the
 rider, not a roof above him:
 

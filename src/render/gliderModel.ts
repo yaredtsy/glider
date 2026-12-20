@@ -23,6 +23,11 @@ const FEATHER_STEP = 0.004 // per-feather layer offset inside a set (avoids z-fi
 
 interface FeatherRef {
   group: Group
+  /** inner group: roll about the plate's own long axis, plus dive width / length scale */
+  inner: Group
+  /** dive values */
+  dRoll: number
+  ls: number
   closed: number
   open: number
   /** fan angle at dive = 1 */
@@ -163,16 +168,21 @@ export function buildGlider(): GliderModel {
         const x = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * f)
         const fg = new Group()
         fg.position.set(x, st.layer + FEATHER_STEP * i, 0.012)
+        const inner = new Group()
+        fg.add(inner)
         const plate = new Mesh(featherGeometry(st.width, len), mats.armor)
-        fg.add(plate)
+        inner.add(plate)
         // cyan underside glow inset toward the trailing edge
         const strip = new Mesh(unitStripZ, mats.cyan)
         strip.scale.z = len * 0.66
         strip.position.set(st.width * 0.5, -(FEATHER_DEPTH / 2 + 0.0045), len * 0.4)
-        fg.add(strip)
+        inner.add(strip)
         bone.add(fg)
         feathers.push({
           group: fg,
+          inner,
+          dRoll: config.glider.dive.diveRoll[si] * DEG,
+          ls: config.glider.dive.lenScale[si],
           closed: (st.closed0 + (st.closed1 - st.closed0) * f) * DEG,
           open: (st.open0 + (st.open1 - st.open0) * f) * DEG,
           dive: (config.glider.dive.sets[si].dive0 + (config.glider.dive.sets[si].dive1 - config.glider.dive.sets[si].dive0) * f) * DEG,
@@ -232,7 +242,10 @@ export function buildGlider(): GliderModel {
       let a = f.closed + (f.open - f.closed) * sp
       if (rider.dive > 0) a += (f.dive - a) * featherDiveBlend(rider.dive)
       f.group.rotation.y = a
-      f.group.scale.x = rider.dive > 0 ? 1 + (f.ws - 1) * featherDiveBlend(rider.dive) : 1
+      const fb = rider.dive > 0 ? featherDiveBlend(rider.dive) : 0
+      f.inner.scale.x = 1 + (f.ws - 1) * fb
+      f.inner.scale.z = 1 + (f.ls - 1) * fb
+      f.inner.rotation.z = f.dRoll * fb
     }
     const e = rider.dive > 0 ? diveEase(rider.dive) : 0
     const jk = Math.max(0, (rider.dive - 0.8) / 0.2)
@@ -240,10 +253,12 @@ export function buildGlider(): GliderModel {
       j.visible = jk > 0
       j.scale.z = 0.02 + 0.2 * jk
     }
-    const flat = 1 - config.glider.dive.body.hullFlatten * (rider.dive > 0 ? diveRetract(rider.dive) : 0)
+    const rt = rider.dive > 0 ? diveRetract(rider.dive) : 0
+    const flat = 1 - config.glider.dive.body.hullFlatten * rt
     hull.scale.y = flat
     for (const fl of fillets) {
       fl.mesh.scale.y = flat
+      fl.mesh.scale.x = rt > 0 ? 1 - 0.8 * rt : 1
       fl.mesh.position.y = fl.y * flat
     }
     for (let i = 0; i < 2; i++) {
