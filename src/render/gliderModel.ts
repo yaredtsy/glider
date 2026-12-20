@@ -9,7 +9,7 @@ import {
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { computeWingPose, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
+import { computeWingPose, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { mats } from './materials'
 import { FEATHER_DEPTH, featherGeometry, flatPlate, unitStripX, unitStripZ } from './plates'
@@ -25,6 +25,9 @@ interface FeatherRef {
   group: Group
   closed: number
   open: number
+  /** fan angle at dive = 1 */
+  dive: number
+  bone: number
   u: number
 }
 
@@ -165,6 +168,8 @@ export function buildGlider(): GliderModel {
           group: fg,
           closed: (st.closed0 + (st.closed1 - st.closed0) * f) * DEG,
           open: (st.open0 + (st.open1 - st.open0) * f) * DEG,
+          dive: (config.glider.dive.sets[si].dive0 + (config.glider.dive.sets[si].dive1 - config.glider.dive.sets[si].dive0) * f) * DEG,
+          bone: st.bone,
           u: featherU(si, i, st.n, sets.length),
         })
         // small energy sliver at the feather root, between roots
@@ -197,7 +202,7 @@ export function buildGlider(): GliderModel {
   const _q = new Quaternion()
 
   function update(rider: RiderState) {
-    computeWingPose(rider.fold, pose)
+    computeWingPose(rider.fold, pose, rider.dive)
     for (const jg of sideJoints) {
       jg[0].quaternion.copy(pose.shoulder)
       jg[1].quaternion.copy(pose.elbow)
@@ -206,7 +211,9 @@ export function buildGlider(): GliderModel {
     for (let i = 0; i < feathers.length; i++) {
       const f = feathers[i]
       const sp = featherSpread(rider.fold, f.u)
-      f.group.rotation.y = f.closed + (f.open - f.closed) * sp
+      let a = f.closed + (f.open - f.closed) * sp
+      if (rider.dive > 0) a += (f.dive - a) * featherDiveBlend(rider.dive, f.bone)
+      f.group.rotation.y = a
     }
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? rider.gripLeft : rider.gripRight

@@ -21,8 +21,8 @@ const q = new URLSearchParams(location.search)
 const num = (k: string, d: number) => (q.has(k) ? parseFloat(q.get(k) as string) : d)
 const sheet = q.get('sheet') ?? 'single'
 
-const W = sheet === 'seq' ? 2500 : 1800
-const H = sheet === 'seq' ? 600 : 1200
+const W = sheet === 'seq' ? 2500 : sheet === 'single' ? 1200 : 1800
+const H = sheet === 'seq' ? 600 : sheet === 'single' ? 800 : 1200
 const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
 renderer.setPixelRatio(1)
 renderer.setSize(W, H)
@@ -48,7 +48,7 @@ function setState(dive: number) {
   rider.fold = num('fold', 1)
   rider.pose = num('pose', 1)
   rider.lean = num('lean', 0)
-  ;(rider as unknown as { dive: number }).dive = dive
+  rider.dive = dive
   rig.update(rider)
   rig.root.updateMatrixWorld(true)
 }
@@ -56,9 +56,13 @@ function setState(dive: number) {
 // frame the rig once, at the requested pose (seq: the dive end), so every cell uses the same centre and distance
 setState(sheet === 'seq' ? 1 : num('dive', 0))
 const box = new Box3().setFromObject(rig.root)
+if (sheet === 'seq') {
+  setState(0)
+  box.union(new Box3().setFromObject(rig.root))
+}
 const centre = box.getCenter(new Vector3())
 const R = Math.max(box.getSize(new Vector3()).length() * 0.5, 1)
-const dist = R * 3.0
+const dist = R * (sheet === 'single' ? 1.9 : 3.0)
 
 const cam = new PerspectiveCamera(35, 1, 0.05, 100)
 // camera directions from the centre, in the glider frame (forward -Z, up +Y, right +X)
@@ -106,6 +110,7 @@ if (sheet === 'views') {
   q.set('pose', '1')
   vals.forEach((d, i) => cell('dive ' + d, dirs['34 front-above'], i * w, 0, w, H, d))
 } else {
-  cell('single', dirs['34 front-above'], 0, 0, W, H, num('dive', 0))
+  const vn = q.get('view') ?? '34 front-above'
+  cell(vn, dirs[vn], 0, 0, W, H, num('dive', 0))
 }
 ;(window as unknown as { __ready: boolean }).__ready = true

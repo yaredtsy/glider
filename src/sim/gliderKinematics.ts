@@ -54,7 +54,7 @@ function segmentInto(x: number, displayFold: number, overshoot: number) {
   return _seg
 }
 
-function jointQuat(joint: JointName, fold: number, delay: number, window: number, out: Quaternion) {
+function jointQuat(joint: JointName, fold: number, delay: number, window: number, out: Quaternion, dive: number) {
   const f = config.glider.fold
   const x = clamp01((fold - delay) / window)
   const { seg, s } = segmentInto(x, f.displayFold, f.overshoot)
@@ -66,20 +66,40 @@ function jointQuat(joint: JointName, fold: number, delay: number, window: number
     keyQuat(g.keyDisplay, joint, _qa)
     keyQuat(g.keyOpen, joint, _qb)
   }
-  return out.slerpQuaternions(_qa, _qb, s)
+  out.slerpQuaternions(_qa, _qb, s)
+  if (dive > 0) {
+    const d = config.glider.dive
+    const dd = joint === 'shoulder' ? d.shoulderDelay : joint === 'elbow' ? d.elbowDelay : d.wristDelay
+    out.slerp(keyQuat(g.keyDive, joint, _qb), diveBlend(dive, dd))
+  }
+  return out
+}
+
+/** Eased dive blend 0..1 for a joint (or the feathers riding on it) that waits `delay` of the dive travel. */
+export function diveBlend(dive: number, delay: number): number {
+  const d = config.glider.dive
+  const window = Math.max(1e-3, 1 - Math.max(d.shoulderDelay, d.elbowDelay, d.wristDelay))
+  return smooth((dive - delay) / window)
+}
+
+/** Dive blend for the feathers of a given bone (0 humerus, 1 forearm, 2 hand): they follow their bone's stagger. */
+export function featherDiveBlend(dive: number, bone: number): number {
+  const d = config.glider.dive
+  return diveBlend(dive, bone === 0 ? d.shoulderDelay : bone === 1 ? d.elbowDelay : d.wristDelay)
 }
 
 /**
  * Map fold (0 = packed angel tuck, ~0.45 = angel display, 1 = jet wing) to the three joint rotations.
  * Shoulder leads, elbow and wrist follow with delays. Endpoints are exactly the config keyframes.
+ * `dive` (0..1) then blends each joint toward keyDive; dive = 0 is exactly the fold pose.
  */
-export function computeWingPose(fold: number, out: WingPose = makeWingPose()): WingPose {
+export function computeWingPose(fold: number, out: WingPose = makeWingPose(), dive = 0): WingPose {
   const f = config.glider.fold
   const x = clamp01(fold)
   const window = Math.max(1e-3, 1 - Math.max(f.shoulderDelay, f.elbowDelay, f.wristDelay))
-  jointQuat('shoulder', x, f.shoulderDelay, window, out.shoulder)
-  jointQuat('elbow', x, f.elbowDelay, window, out.elbow)
-  jointQuat('wrist', x, f.wristDelay, window, out.wrist)
+  jointQuat('shoulder', x, f.shoulderDelay, window, out.shoulder, dive)
+  jointQuat('elbow', x, f.elbowDelay, window, out.elbow, dive)
+  jointQuat('wrist', x, f.wristDelay, window, out.wrist, dive)
   return out
 }
 
@@ -98,6 +118,11 @@ export function featherSpread(fold: number, u: number): number {
 export function tailSpread(fold: number): number {
   const lag = config.glider.fold.tailLag
   return smooth((clamp01(fold) - lag) / Math.max(1e-3, 1 - lag))
+}
+
+/** Tail dive blend 0..1 (the tail follows the hand stagger, the last to move). */
+export function tailDiveBlend(dive: number): number {
+  return diveBlend(dive, config.glider.dive.wristDelay)
 }
 
 /** Root-to-tip order u (0..1) of feather i of n in set `setIndex` (humerus, forearm, hand sets in order). */

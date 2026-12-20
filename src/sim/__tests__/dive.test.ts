@@ -1,0 +1,64 @@
+import { Quaternion } from 'three'
+import { describe, expect, it } from 'vitest'
+import { config } from '../../game/config'
+import { buildRider } from '../../render/riderModel'
+import { computeWingPose, featherSpread, keyQuat, makeWingPose, type JointName } from '../gliderKinematics'
+import { RiderState } from '../rider'
+
+const JOINTS: JointName[] = ['shoulder', 'elbow', 'wrist']
+const FOLDS = [0, 0.1, 0.3, 0.45, 0.6, 0.85, 1]
+
+describe('dive pose', () => {
+  it('dive = 0 gives exactly the fold pose (joint quaternions)', () => {
+    for (const f of FOLDS) {
+      const a = computeWingPose(f)
+      const b = computeWingPose(f, makeWingPose(), 0)
+      for (const j of JOINTS) expect(b[j].equals(a[j])).toBe(true)
+    }
+  })
+
+  it('fold endpoints are still the config keyframes', () => {
+    const g = config.glider
+    const p0 = computeWingPose(0)
+    const p1 = computeWingPose(1)
+    const q = new Quaternion()
+    for (const j of JOINTS) {
+      expect(p0[j].angleTo(keyQuat(g.keyPacked, j, q))).toBeLessThan(1e-6)
+      expect(p1[j].angleTo(keyQuat(g.keyOpen, j, q))).toBeLessThan(1e-6)
+    }
+  })
+
+  it('dive = 1 reaches keyDive from any fold', () => {
+    const q = new Quaternion()
+    for (const f of FOLDS) {
+      const p = computeWingPose(f, makeWingPose(), 1)
+      for (const j of JOINTS) expect(p[j].angleTo(keyQuat(config.glider.keyDive, j, q))).toBeLessThan(1e-6)
+    }
+  })
+
+  it('stagger: at a small dive the hand has not moved but the shoulder has', () => {
+    const base = computeWingPose(1)
+    const p = computeWingPose(1, makeWingPose(), 0.1)
+    expect(p.shoulder.angleTo(base.shoulder)).toBeGreaterThan(1e-3)
+    expect(p.wrist.angleTo(base.wrist)).toBeLessThan(1e-9)
+  })
+
+  it('rig at dive = 0 matches the rig with no dive field touched (all object transforms)', () => {
+    const snap = (dive: number | null, fold: number) => {
+      const rig = buildRider()
+      const r = new RiderState()
+      r.fold = fold
+      r.pose = 1
+      if (dive !== null) r.dive = dive
+      rig.update(r)
+      const out: number[] = []
+      rig.root.traverse((o) => out.push(...o.position.toArray(), ...o.quaternion.toArray()))
+      return out
+    }
+    for (const f of [0, 0.5, 1]) expect(snap(0, f)).toEqual(snap(null, f))
+  })
+
+  it('feather spread is untouched by dive', () => {
+    expect(featherSpread(1, 0.5)).toBe(1)
+  })
+})

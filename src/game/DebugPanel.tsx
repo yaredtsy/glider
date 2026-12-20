@@ -83,6 +83,7 @@ export function DebugPanel() {
       bind(config.glider.preview, {
         foldOverride: { min: -1, max: 1, step: 0.01 },
         poseOverride: { min: -1, max: 1, step: 0.01 },
+        diveOverride: { min: -1, max: 1, step: 0.01 },
         useLeanOverride: {},
         leanOverride: { min: -1, max: 1, step: 0.01 },
         usePitchOverride: {},

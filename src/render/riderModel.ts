@@ -211,7 +211,7 @@ export function buildRider(): RiderRig {
       l.hip.rotation.set(a1, 0, swing)
       l.knee.rotation.x = -kb
       l.ankle.rotation.x = -pe * 1.1
-      l.tail.update(tSpread, r.flapAngle(l.s))
+      l.tail.update(tSpread, r.flapAngle(l.s), r.dive)
     }
 
     leanG.rotation.set(-r.bodyLeanFwd * pm, 0, -r.bodyLeanSide * pm)

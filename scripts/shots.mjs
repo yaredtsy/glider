@@ -29,8 +29,9 @@ try {
     const page = await browser.newPage()
     page.on('pageerror', (e) => console.error('pageerror', e.message))
     page.on('console', (m) => m.type() === 'error' && console.error('console', m.text()))
-    const sheetW = /sheet=seq/.test(query) ? 2500 : 1800
-    const sheetH = /sheet=seq/.test(query) ? 600 : 1200
+    const seq = /sheet=seq/.test(query), single = !/sheet=/.test(query)
+    const sheetW = seq ? 2500 : single ? 1200 : 1800
+    const sheetH = seq ? 600 : single ? 800 : 1200
     await page.setViewport({ width: sheetW, height: sheetH })
     await page.goto(`${url}preview.html?${query}`)
     await page.waitForFunction('window.__ready === true', { timeout: 60000 })

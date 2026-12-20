@@ -1,5 +1,6 @@
 import { BoxGeometry, Group, Mesh } from 'three'
 import { config } from '../game/config'
+import { tailDiveBlend } from '../sim/gliderKinematics'
 import { mats } from './materials'
 import { glowFeather } from './plates'
 
@@ -10,7 +11,7 @@ export interface Empennage {
   /** child of the ankle group: origin at the ankle, axes = leg frame (-Y along the shin to the foot, +Z = glider up when prone) */
   root: Group
   /** spread 0..1 (packed against the calf .. open), flap deflection in rad (+ = trailing edge down) */
-  update(spread: number, flap: number): void
+  update(spread: number, flap: number, dive?: number): void
 }
 
 /**
@@ -63,19 +64,34 @@ export function buildEmpennage(side: 1 | -1): Empennage {
   finInner.add(finBase)
   root.add(finOuter)
 
-  function update(spread: number, flapRad: number) {
+  function update(spread: number, flapRad: number, dive = 0) {
     const c = config.glider.tail
+    const dt = config.glider.dive.tail
+    const b = dive > 0 ? tailDiveBlend(dive) : 0
     for (const p of plates) {
-      const roll = (1 - spread) * (Math.PI / 2)
+      let roll = (1 - spread) * (Math.PI / 2)
+      let sweep = c.sweepClosedDeg + (c.sweepOpenDeg - c.sweepClosedDeg) * spread - p.k * c.fanDeg * spread
+      let anhedral = c.anhedralDeg * spread
+      if (b > 0) {
+        roll += (dt.plateRoll * DEG - roll) * b
+        sweep += (dt.sweep - p.k * dt.fan - sweep) * b
+        anhedral += (dt.anhedral - anhedral) * b
+      }
       p.outer.rotation.y = roll
       // swing out while rolling so the plate clears the calf in transit
       p.outer.position.x = 0.075 + 0.1 * Math.sin(2 * roll)
-      p.sweep.rotation.z = (c.sweepClosedDeg + (c.sweepOpenDeg - c.sweepClosedDeg) * spread - p.k * c.fanDeg * spread) * DEG
-      p.inner.rotation.y = c.anhedralDeg * DEG * spread
+      p.sweep.rotation.z = sweep * DEG
+      p.inner.rotation.y = anhedral * DEG
     }
     flapHinge.rotation.z = flapRad
-    finOuter.rotation.x = -(1 - spread) * (Math.PI / 2)
-    finInner.rotation.y = c.finCantDeg * DEG * spread
+    let finRoll = -(1 - spread) * (Math.PI / 2)
+    let finCant = c.finCantDeg * DEG * spread
+    if (b > 0) {
+      finRoll += (dt.finRoll * DEG - finRoll) * b
+      finCant += (dt.finCant * DEG - finCant) * b
+    }
+    finOuter.rotation.x = finRoll
+    finInner.rotation.y = finCant
   }
   return { root, update }
 }

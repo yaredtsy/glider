@@ -222,6 +222,37 @@ export const config = {
       wristY: 0,
       wristZ: 0,
     },
+    /** DIVE keyframe (water-cutting shape), same shape and conventions as keyOpen. Blended in by `rider.dive`.
+     *  Right wing, glider frame (forward -Z, up +Y). Placeholder numbers, tuned from the preview shots. */
+    keyDive: {
+      shoulderX: -45,
+      shoulderY: 35,
+      shoulderZ: 70,
+      elbowX: 54,
+      elbowY: 45,
+      elbowZ: -32,
+      wristX: 29,
+      wristY: -18,
+      wristZ: 4,
+    },
+    /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive + the feather / tail dive values below */
+    dive: {
+      /** seconds for rider.dive to travel 0 -> 1 */
+      time: 0.8,
+      /** stagger: fraction of the dive travel each joint waits before starting (shoulder leads, hand last) */
+      shoulderDelay: 0,
+      elbowDelay: 0.1,
+      wristDelay: 0.2,
+      /** feather fan angle (deg, same meaning as closed / open on the sets) at dive = 1, per wing.sets entry (feather 0 .. last) */
+      sets: [
+        { dive0: -68, dive1: -82 },
+        { dive0: -122, dive1: -136 },
+        { dive0: -75, dive1: -55 },
+      ] as { dive0: number; dive1: number }[],
+      /** ankle tail plates at dive = 1: roll about the leg axis (deg, 90 = flat against the calf, 0 = standing out),
+       *  sweep (deg, + toward the knee), fan offset per plate (deg), anhedral (deg), fin roll (deg) and fin cant (deg) */
+      tail: { plateRoll: 90, sweep: -75, fan: 0, anhedral: 0, finRoll: 0, finCant: 0 },
+    },
     fold: {
       /** fold value at which the DISPLAY keyframe is reached */
       displayFold: 0.45,
@@ -395,6 +426,8 @@ export const config = {
       foldOverride: -1,
       /** -1 = off, else 0..1 */
       poseOverride: -1,
+      /** -1 = off, else 0..1 */
+      diveOverride: -1,
       useLeanOverride: false,
       leanOverride: 0,
       usePitchOverride: false,
