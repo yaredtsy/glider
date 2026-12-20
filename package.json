@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "drive": "node scripts/drive.mjs $PWD"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

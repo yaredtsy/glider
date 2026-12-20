@@ -9,34 +9,27 @@ export function addCeilingUniforms(u: Record<string, { value: unknown }>) {
 }
 
 /**
- * The ocean seen from below (back faces of the same displaced grid, vertex shader shared with the surface). A bright "Snell
- * window" straight up that falls to a dark ring at the critical angle, with a drifting caustic-like ripple pattern. Fogged
- * like everything else under water, so the ceiling dissolves into the blue-green with distance.
+ * The ocean seen from below: the surface material is double sided and its fragment shader switches to this for back faces
+ * (`!gl_FrontFacing`), so there is no camera-depth test that could disagree with the rendered waves (the old material swap
+ * let the camera see straight through the surface near it). A bright "Snell window" straight up that falls to a dark ring at
+ * the critical angle, with a drifting caustic-like ripple pattern. Fogged like everything else under water.
  */
-export const ceilingFragmentShader = /* glsl */ `
-uniform float uTime;
+export const ceilingGlsl = /* glsl */ `
 uniform vec3 uCeilBright;
 uniform vec3 uCeilDark;
 uniform float uRipple;
-varying vec2 vX0;
-varying vec3 vWorldPos;
-#include <fog_pars_fragment>
-
-void main() {
-  vec3 V = normalize(cameraPosition - vWorldPos); // surface -> camera (points down)
-  float up = clamp(-V.y, 0.0, 1.0);               // 1 = looking straight up at this patch
-  float win = smoothstep(0.52, 0.78, up);         // Snell window: 48.6 degrees from the vertical
-  float t = uTime * uRipple;
-  vec2 p = vX0 * 0.32;
+/** colour of the water surface seen from below, at world point wp whose x0 (undisplaced xz) is x0 */
+vec3 ceilingShade(vec3 wp, vec2 x0, float time) {
+  vec3 V = normalize(cameraPosition - wp);   // surface -> camera (points down)
+  float up = clamp(-V.y, 0.0, 1.0);          // 1 = looking straight up at this patch
+  float win = smoothstep(0.52, 0.78, up);    // Snell window: 48.6 degrees from the vertical
+  float t = time * uRipple;
+  vec2 p = x0 * 0.32;
   float a = sin(p.x * 1.7 + t * 0.9 + sin(p.y * 1.3 + t * 0.6) * 1.5);
   float b = sin(p.y * 1.9 - t * 0.7 + sin(p.x * 1.1 - t * 0.5) * 1.5);
   float r = pow(1.0 - abs(a * b), 3.0);
-  float fine = 0.5 + 0.5 * sin(vX0.x * 2.9 + t * 1.6 + sin(vX0.y * 2.1 - t) * 2.0);
-  vec3 col = mix(uCeilDark * (0.75 + 0.5 * r), uCeilBright * (0.8 + 0.35 * r + 0.15 * fine), win);
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  #include <fog_fragment>
+  float fine = 0.5 + 0.5 * sin(x0.x * 2.9 + t * 1.6 + sin(x0.y * 2.1 - t) * 2.0);
+  return mix(uCeilDark * (0.75 + 0.5 * r), uCeilBright * (0.8 + 0.35 * r + 0.15 * fine), win);
 }
 `
 

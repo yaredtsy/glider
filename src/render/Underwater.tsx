@@ -15,6 +15,7 @@ import {
   Matrix4,
   Mesh,
   MeshLambertMaterial,
+  PerspectiveCamera,
   PlaneGeometry,
   Points,
   Quaternion,
@@ -36,6 +37,9 @@ import {
   moteVertexShader,
 } from './underwaterShader'
 
+/** the app's camera near plane, and the one used right at the surface */
+const NEAR_NORMAL = 0.2
+const NEAR_SURFACE = 0.03
 const LEVEL_INDEX: Record<QualityLevel, 0 | 1 | 2> = { low: 0, medium: 1, high: 2 }
 const smooth01 = (x: number) => {
   const t = MathUtils.clamp(x, 0, 1)
@@ -294,6 +298,15 @@ export function Underwater() {
     uwState.depth = depth
     uwState.amount = amount
     uwState.under = depth > 0
+    // a camera skimming the surface (either side) would clip the water in front of it with the 0.2 m near plane and see
+    // straight through to the sea floor: pull the near plane in while it is within 0.8 m of the surface
+    const near = Math.abs(depth) < 0.8 ? NEAR_SURFACE : NEAR_NORMAL
+    const pc = camera as PerspectiveCamera
+    if (pc.near !== near && pc.isPerspectiveCamera) {
+      pc.near = near
+      pc.updateProjectionMatrix()
+    }
+    ;(window as unknown as { __uw?: unknown }).__uw = uwState // diagnostics for the drive / shots scripts
 
     // ---- fog colour / density, and the colour the sky dome is tinted to
     const k = MathUtils.clamp(depth / uwConfig.deepM, 0, 1)

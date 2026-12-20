@@ -18,6 +18,7 @@ import { config } from '../game/config'
 import { loop } from '../game/loop'
 import { world } from '../sim/world'
 import { useBodyTransform } from './useBodyTransform'
+import { uwState } from './underwaterConfig'
 
 /** Catmull-Rom samples along the rope */
 const SAMPLES = 96
@@ -29,6 +30,9 @@ const TUBE_RADIUS = 0.012
 
 const GRAPHITE = [0.1, 0.105, 0.12]
 const HOT = [1.0, 0.32, 0.12]
+/** under water the line is a bright, wide, unfogged warm yellow so it reads against the blue-green (graphite vanishes there) */
+const WET = [1.0, 0.86, 0.3]
+const WET_PX = 5
 
 const _up = new Vector3(0, 1, 0)
 const _a = new Vector3()
@@ -163,11 +167,13 @@ export function RopeMesh() {
 
     // colour: graphite -> orange-red as the tension approaches the cap
     const f = Math.min(1, Math.max(0, (Math.max(rope.tensionA, rope.tensionB) / config.rope.maxTension - 0.35) / 0.6))
+    const w = uwState.amount
     rig.mat.color.setRGB(
-      GRAPHITE[0] + (HOT[0] - GRAPHITE[0]) * f,
-      GRAPHITE[1] + (HOT[1] - GRAPHITE[1]) * f,
-      GRAPHITE[2] + (HOT[2] - GRAPHITE[2]) * f,
+      (GRAPHITE[0] + (HOT[0] - GRAPHITE[0]) * f) * (1 - w) + WET[0] * w,
+      (GRAPHITE[1] + (HOT[1] - GRAPHITE[1]) * f) * (1 - w) + WET[1] * w,
+      (GRAPHITE[2] + (HOT[2] - GRAPHITE[2]) * f) * (1 - w) + WET[2] * w,
     )
+    rig.mat.linewidth = LINE_PX + (WET_PX - LINE_PX) * w
     rig.mat.resolution.set(size.width, size.height)
 
     // thin 3D tube when the camera is close to any part of the rope
