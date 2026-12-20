@@ -36,7 +36,7 @@ export const config = {
      *  ramps to 0, so the target is 0 and the boat simply coasts on hull drag. */
     speedHoldTarget: 27.6,
     speedHoldGain: 8000,
-    speedHoldMax: 6800,
+    speedHoldMax: 2500,
     speedHoldFade: 0.8,
     reverseFactor: 0.3,
     nozzleMaxAngleDeg: 25,
@@ -118,7 +118,12 @@ export const config = {
     snubTime: 0.5,
     /** anti-closing damper (1/s, one-sided, high up only) and the vertical swing damper (1/s): the remaining stabilisers,
      *  much weaker than before; the rope's own Kelvin-Voigt damping and the wing's aerodynamic damping do the rest */
-    towCloseDamp: 1.5,
+    towCloseDamp: 4,
+    /** airbrake against overrunning the boat: braking rate (1/s) on the closing speed, active once the glider is nearer than
+     *  overrunStart x the rope length behind the boat (along its heading), at full strength by overrunFull x the rope length */
+    overrunBrake: 8,
+    overrunStart: 1.0,
+    overrunFull: 0.6,
     towSwingDamp: 2,
     /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
     boatPullUpMax: 120,
@@ -393,7 +398,7 @@ export const config = {
     /** linear density (kg/m) */
     density: 0.06,
     /** axial stiffness EA (N): a soft tow line, about 10 % stretch at 400 N */
-    EA: 30000,
+    EA: 160000,
     /** rope diameter (m) for air drag */
     diameter: 0.009,
     airCd: 1.2,
@@ -402,10 +407,20 @@ export const config = {
     airDamp: 0.15,
     /** axial damping time tau = c / k (s): Kelvin-Voigt damping of every segment (kills axial ringing) */
     dampTime: 0.15,
+    /** > 0: damping set per length for this damping ratio of a dampMass (kg) body at the end (see Rope.dampTau), capped at dampMax (s); 0 = use dampTime */
+    dampRatio: 1.0,
+    dampMass: 95,
+    dampMax: 0.5,
     /** constant-tension winch (glider): slack (m) beyond this is reeled in automatically ... */
     takeUpStart: 1.5,
     /** ... at up to this rate (m/s); the player's chosen length is restored by payout once the line pulls again */
     takeUpRate: 7,
+    /** the glider is closing on the boat faster than takeUpCloseSpeed (m/s) with more than takeUpCloseSlack (m) of slack: the drum reels at takeUpFastRate (m/s) */
+    takeUpCloseSpeed: 0.3,
+    takeUpCloseSlack: 0.2,
+    /** tension (N) the constant-tension winch holds while the glider closes on the boat */
+    takeUpTension: 400,
+    takeUpFastRate: 30,
     /** no take-up while sinking faster than this (m/s), or below 3 m altitude, or while paying out with Q */
     takeUpMaxSink: 3,
     /** take-up stays off this long (s) after the player releases Q */
@@ -429,8 +444,6 @@ export const config = {
     winchPower: 40000,
     /** winch speed change limit (m/s^2) */
     winchAccel: 80,
-    /** slip clutch: while paying out, a stop never lets the line tension exceed about this (N): the drum slips instead of snatching */
-    slipTension: 900,
     /** winch braking (m/s^2) when the key is released or the target is reached: a gentle stop, so the glider is not snatched */
     winchBrake: 25,
     /** extra rope length beyond the winch -> mount distance while docked (m) */
@@ -440,8 +453,8 @@ export const config = {
     /** pay-out speed cap with the glider on the line (m/s) */
     gliderPayRate: 16,
     /** drum drag brake: payout fades out as the glider's airspeed falls from (payAirspeedMin + payAirspeedBand) to payAirspeedMin of the boat speed */
-    payAirspeedMin: 0.6,
-    payAirspeedBand: 0.1,
+    payAirspeedMin: 0.75,
+    payAirspeedBand: 0.08,
     /** glider pay-out is drawn by the glider: it starts above payTensionMin (N) and reaches the full rate at payTensionFull */
     payTensionMin: 30,
     payTensionFull: 120,

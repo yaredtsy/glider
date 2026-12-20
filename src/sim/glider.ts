@@ -106,6 +106,9 @@ export class Glider implements TowedBody {
   boatVelX = 0
   boatVelY = 0
   boatVelZ = 0
+  /** boat position (world x, z), set by the tow system */
+  boatPosX = 0
+  boatPosZ = 0
   /** unit vector winch -> mount */
   ropeDirX = 0
   ropeDirY = 0
@@ -304,6 +307,25 @@ export class Glider implements TowedBody {
         }
       }
     }
+    // airbrake (legs / empennage spread): a glider that is gaining on the boat while it is near abreast of it brakes along the
+    // boat's heading, in proportion to the closing speed. Horizontal drag only (no lift change, no push forward), so a boat that
+    // slows down never leaves the glider flying past it.
+    {
+      const bs = Math.hypot(this.boatVelX, this.boatVelZ)
+      if (bs > 1) {
+        const fx = this.boatVelX / bs
+        const fz = this.boatVelZ / bs
+        const rel = (b.vel.x - this.boatVelX) * fx + (b.vel.z - this.boatVelZ) * fz
+        const ahead = (b.pos.x - this.boatPosX) * fx + (b.pos.z - this.boatPosZ) * fz
+        const Lr = Math.max(this.ropeDist, 3)
+        const near = smooth01((ahead + tw.overrunStart * Lr) / ((tw.overrunStart - tw.overrunFull) * Lr))
+        if (rel > 0 && near > 0) {
+          const k = tw.overrunBrake * near * b.mass * rel
+          F.x -= k * fx
+          F.z -= k * fz
+        }
+      }
+    }
     // tow damper: while the line is tight, the glider's velocity relative to the boat along the rope is damped,
     // which kills the surge (moves forward, goes slack, gets snatched) cycle
     // the dampers only kill unwanted oscillation: they fade out while the pilot dives (S): a commanded descent is not oscillation
@@ -311,7 +333,7 @@ export class Glider implements TowedBody {
     if (this.ropeTaut > 0 && (tw.towDamp > 0 || tw.towCloseDamp > 0 || tw.towSwingDamp > 0)) {
       // (minus the rate the winch is paying line out: that motion is wanted)
       const rv = -this.ropeLenRate + (b.vel.x - this.boatVelX) * this.ropeDirX + (b.vel.y - this.boatVelY) * this.ropeDirY + (b.vel.z - this.boatVelZ) * this.ropeDirZ
-      const k = this.ropeTaut * (tw.towDamp + (rv < 0 ? tw.towCloseDamp * damperGain * smooth01((this.altitude - 8) / 6) : 0)) * b.mass * rv
+      const k = this.ropeTaut * (tw.towDamp + (rv < 0 ? tw.towCloseDamp * damperGain * smooth01((this.altitude - 0.8) / 1.5) : 0)) * b.mass * rv
       F.x -= k * this.ropeDirX
       F.y -= k * this.ropeDirY
       F.z -= k * this.ropeDirZ

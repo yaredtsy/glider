@@ -18,16 +18,19 @@ let savedKiteLen = 25
 let savedBRS = 0
 let savedEA = 0
 let savedDampTime = 0
+let savedDampRatio = 1
 /** kite geometry tests pin the original stiff line and two-way coupling */
 const stiffLine = () => {
   config.rope.EA = 160000
   config.rope.dampTime = 0.03
+  config.rope.dampRatio = 0
   // the dev-only test kite is validated with the old two-way coupling
   config.tow.boatReactionScale = 0.35
 }
 beforeEach(() => {
   savedEA = config.rope.EA
   savedDampTime = config.rope.dampTime
+  savedDampRatio = config.rope.dampRatio
   savedSea = config.waves.seaState
   savedKiteLen = config.rope.kiteLength
   savedBRS = config.tow.boatReactionScale
@@ -39,6 +42,7 @@ afterEach(() => {
   config.tow.boatReactionScale = savedBRS
   config.rope.EA = savedEA
   config.rope.dampTime = savedDampTime
+  config.rope.dampRatio = savedDampRatio
 })
 
 function rng(seed: number) {

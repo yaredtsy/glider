@@ -51,7 +51,6 @@ export class TowSystem {
   winchCmd = 0
   /** seconds of take-up suppression left after the player last paid out */
   private payHold = 0
-  private slipHold = 0
   /** low-passed rope reaction on the boat (N) */
   readonly reactF = new Vector3()
   private prevWinchCmd = 0
@@ -211,6 +210,8 @@ export class TowSystem {
     g.ropeDirY = _w1.y * inv
     g.ropeDirZ = _w1.z * inv
     g.boatVelZ = b.vel.z
+    g.boatPosX = b.pos.x
+    g.boatPosZ = b.pos.z
   }
 
   step(dt: number, t: number) {
@@ -259,14 +260,20 @@ export class TowSystem {
       // payout above lets the line back out to the player's chosen length.
       // not while the player pays out (Q), nor when low or sinking fast (never yank a diving glider out of a crash)
       const g = this.glider
-      // slip clutch armed while the player pays out (Q) and for 2 s after: it only exists to soften the stop of a Q run
-      this.slipHold = this.winchCmd > 0 ? 2 : Math.max(0, this.slipHold - dt)
-      rope.slipOn = this.slipHold > 0
       if (this.winchCmd !== 0) this.payHold = rc.takeUpHold
       else this.payHold = Math.max(0, this.payHold - dt)
-      const takeOk = this.payHold <= 0 && g.altitude > 3 && g.body.vel.y > -rc.takeUpMaxSink
-      if (takeOk && slack > rc.takeUpStart && rope.L > rc.minLength + 1) {
-        const take = Math.min(slack - rc.takeUpStart, rc.takeUpRate * dt, rope.L - rc.minLength - 1)
+      // constant-tension winch: when the glider closes on the boat (the boat slowed / the glider surged) the drum reels fast enough
+      // to keep the line tight, so the tension (not a slack line) slows the glider: it cannot overrun the boat
+      const bp = this.boat.body.vel
+      const closing = -((g.body.vel.x - bp.x) * g.ropeDirX + (g.body.vel.y - bp.y) * g.ropeDirY + (g.body.vel.z - bp.z) * g.ropeDirZ)
+      // the tension it holds: the line is reeled until it carries takeUpTension (stretch = T L / EA), so the line itself slows the glider
+      const stretchSet = (rc.takeUpTension * rope.L) / rc.EA
+      const closeNow = closing > rc.takeUpCloseSpeed && slack > -stretchSet
+      const takeOk = this.payHold <= 0 && g.altitude > 1 && g.body.vel.y > -rc.takeUpMaxSink
+      if (takeOk && (slack > rc.takeUpStart || closeNow) && rope.L > rc.minLength + 1) {
+        const start = closeNow ? -stretchSet : rc.takeUpStart
+        const rate = closeNow ? rc.takeUpFastRate : rc.takeUpRate
+        const take = Math.min(slack - start, rate * dt, rope.L - rc.minLength - 1)
         if (take > 0) rope.setLength(rope.L - take)
       }
     } else {
