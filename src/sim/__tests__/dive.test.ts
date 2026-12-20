@@ -73,6 +73,12 @@ describe('dive pose', () => {
     expect(d.elbow[0]).toBeLessThan(d.wrist[0])
   })
 
+  it('per-set dive arrays match the feather sets', () => {
+    const n = config.glider.wing.sets.length
+    const d = config.glider.dive
+    for (const a of [d.sets, d.widthScale, d.lenScale, d.diveRoll]) expect(a.length).toBe(n)
+  })
+
   it('feather spread is untouched by dive', () => {
     expect(featherSpread(1, 0.5)).toBe(1)
   })

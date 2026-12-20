@@ -245,7 +245,7 @@ export const config = {
       shoulder: [0.1, 0.35] as [number, number],
       elbow: [0.3, 0.55] as [number, number],
       wrist: [0.5, 0.7] as [number, number],
-      feathers: [0.1, 0.45] as [number, number],
+      feathers: [0.0, 0.4] as [number, number],
       tail: [0.85, 1.0] as [number, number],
       tuck: [0.0, 0.15] as [number, number],
       retract: [0.85, 1.0] as [number, number],
@@ -253,19 +253,21 @@ export const config = {
       overshoot: 0.08,
       /** feather fan angle (deg, same meaning as closed / open on the sets) at dive = 1, per wing.sets entry (feather 0 .. last) */
       sets: [
-        { dive0: 1, dive1: 1 },
-        { dive0: 163, dive1: 163 },
-        { dive0: 6, dive1: 6 },
+        { dive0: -89, dive1: -80 },
+        { dive0: 73, dive1: 88 },
+        { dive0: 95, dive1: 110 },
       ] as { dive0: number; dive1: number }[],
       /** ankle tail plates at dive = 1: roll about the leg axis (deg, 90 = flat against the calf, 0 = standing out),
        *  sweep (deg, + toward the knee), fan offset per plate (deg), anhedral (deg), fin roll (deg) and fin cant (deg) */
       tailPose: { plateRoll: 90, sweep: -75, fan: 0, anhedral: 0, finRoll: 0, finCant: 0, plateX: -0.065 },
       /** feather plate width multiplier at dive = 1 per set (narrower plates leave visible gaps, skeleton look) */
-      widthScale: [0.95, 0.55, 0.6] as number[],
+      widthScale: [1.4, 1.3, 1.6] as number[],
       /** plate length multiplier at dive = 1 per set (ribs are shorter so they wrap the body without meeting) */
-      lenScale: [0.25, 0.55, 0.6] as number[],
+      lenScale: [0.95, 0.95, 0.95] as number[],
       /** extra roll (deg) of each plate about its own long axis at dive = 1 per set: tilts the shingles */
-      diveRoll: [0, 0, 0] as number[],
+      diveRoll: [8, 3, 175] as number[],
+      /** dive-only offset (m) per plate index along the plate normal, so the plate nearer the front sits on top (louver stack) */
+      layerStep: 0.012,
       /** body tuck at dive = 1 (all blended by eased dive, 0 = exactly the flying body) */
       body: {
         /** hip x (m) of each leg, normally 0.095: legs together */

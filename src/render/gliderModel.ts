@@ -25,6 +25,8 @@ interface FeatherRef {
   group: Group
   /** inner group: roll about the plate's own long axis, plus dive width / length scale */
   inner: Group
+  rg: Group
+  idx: number
   /** dive values */
   dRoll: number
   ls: number
@@ -170,17 +172,21 @@ export function buildGlider(): GliderModel {
         fg.position.set(x, st.layer + FEATHER_STEP * i, 0.012)
         const inner = new Group()
         fg.add(inner)
+        const rg = new Group() // plate-normal offset for the louver stack (dive only)
+        inner.add(rg)
         const plate = new Mesh(featherGeometry(st.width, len), mats.armor)
-        inner.add(plate)
+        rg.add(plate)
         // cyan underside glow inset toward the trailing edge
         const strip = new Mesh(unitStripZ, mats.cyan)
         strip.scale.z = len * 0.66
         strip.position.set(st.width * 0.5, -(FEATHER_DEPTH / 2 + 0.0045), len * 0.4)
-        inner.add(strip)
+        rg.add(strip)
         bone.add(fg)
         feathers.push({
           group: fg,
           inner,
+          rg,
+          idx: i,
           dRoll: config.glider.dive.diveRoll[si] * DEG,
           ls: config.glider.dive.lenScale[si],
           closed: (st.closed0 + (st.closed1 - st.closed0) * f) * DEG,
@@ -246,6 +252,7 @@ export function buildGlider(): GliderModel {
       f.inner.scale.x = 1 + (f.ws - 1) * fb
       f.inner.scale.z = 1 + (f.ls - 1) * fb
       f.inner.rotation.z = f.dRoll * fb
+      f.rg.position.y = -config.glider.dive.layerStep * f.idx * fb * (Math.cos(f.dRoll) >= 0 ? 1 : -1)
     }
     const e = rider.dive > 0 ? diveEase(rider.dive) : 0
     const jk = Math.max(0, (rider.dive - 0.8) / 0.2)
