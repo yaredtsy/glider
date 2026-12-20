@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { BackSide, Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
+import { DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
 import { config } from '../game/config'
 import { FIXED_DT, loop } from '../game/loop'
 import { currentPreset, QUALITY_PRESETS, useQuality } from '../game/quality'
@@ -8,8 +8,8 @@ import { world } from '../sim/world'
 import { writeWaveUniforms } from '../sim/waves'
 import { createOceanUniforms, oceanFragmentShader, oceanVertexShader } from './oceanShader'
 import { getSunDirection } from './sun'
-import { uwConfig, uwState } from './underwaterConfig'
-import { addCeilingUniforms, ceilingFragmentShader } from './underwaterShader'
+import { uwConfig } from './underwaterConfig'
+import { addCeilingUniforms } from './underwaterShader'
 
 export function Ocean() {
   const meshRef = useRef<Mesh>(null)
@@ -25,30 +25,12 @@ export function Ocean() {
   }, [size, segments])
   useEffect(() => () => geometry.dispose(), [geometry])
 
-  const material = useMemo(
-    () =>
-      new ShaderMaterial({
-        uniforms: createOceanUniforms(),
-        vertexShader: oceanVertexShader,
-        fragmentShader: oceanFragmentShader,
-        fog: true,
-      }),
-    [],
-  )
-
-  // dive mode: the same displaced grid seen from below. Its uniforms are the surface's (shared object), so it costs no extra
-  // geometry or uniform upload; the mesh just swaps material while the camera is under the water.
-  const ceiling = useMemo(() => {
-    addCeilingUniforms(material.uniforms)
-    return new ShaderMaterial({
-      uniforms: material.uniforms,
-      vertexShader: oceanVertexShader,
-      fragmentShader: ceilingFragmentShader,
-      fog: true,
-      side: BackSide,
-    })
-  }, [material])
-  useEffect(() => () => ceiling.dispose(), [ceiling])
+  const material = useMemo(() => {
+    const uniforms = createOceanUniforms()
+    addCeilingUniforms(uniforms)
+    // double sided: back faces (seen from under water) are shaded as the bright ceiling in the fragment shader
+    return new ShaderMaterial({ uniforms, vertexShader: oceanVertexShader, fragmentShader: oceanFragmentShader, fog: true, side: DoubleSide })
+  }, [])
 
   const cache = useRef({ deep: '', shallow: '', sky: '', zenith: '', sun: '' })
   const spacing = size / segments
@@ -60,8 +42,6 @@ export function Ocean() {
     mesh.position.x = Math.round(camera.position.x / spacing) * spacing
     mesh.position.z = Math.round(camera.position.z / spacing) * spacing
 
-    const want = uwState.under ? ceiling : material
-    if (mesh.material !== want) mesh.material = want
     const u = material.uniforms
     u.uRipple.value = uwConfig.ceilingRipple
     // Water state matching the interpolated body poses: sim time minus the un-simulated remainder.

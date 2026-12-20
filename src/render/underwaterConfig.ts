@@ -5,8 +5,8 @@ import { Color } from 'three'
  * placeholder sea floor. Pure render; nothing here is read by the simulation.
  */
 export const uwConfig = {
-  /** the camera crosses the surface over this many metres (look and fog fade in smoothly) */
-  fadeM: 0.5,
+  /** the look fades in over this many metres below the surface. Kept short: once the camera is in the water, everything around it is water, so a long fade leaves above-water fog and sky colours leaking into the view just under the surface */
+  fadeM: 0.12,
 
   // ---- fog: exp2, colour and density blend from shallow to deep over `deepM` metres of camera depth
   fogShallow: '#1f9fb2',
