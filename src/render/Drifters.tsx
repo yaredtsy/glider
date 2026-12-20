@@ -16,6 +16,7 @@ import {
   Vector2,
 } from 'three'
 import { config } from '../game/config'
+import { currentPreset } from '../game/quality'
 import { heightAt } from '../sim/waves'
 import { world } from '../sim/world'
 
@@ -211,6 +212,7 @@ export function Drifters() {
     const rm = birdRef.current
     if (!bm || !fm || !rm) return
     const c = config.speedFx
+    const dq = currentPreset().drifterScale
     const on = c.drifters
     bm.visible = fm.visible = rm.visible = on
     if (!on) return
@@ -222,7 +224,7 @@ export function Drifters() {
 
     // ---- marker buoys (bob on the waves)
     {
-      const n = Math.min(MAX_BUOYS, Math.max(0, Math.floor(c.markerBuoys)))
+      const n = Math.min(MAX_BUOYS, Math.max(0, Math.floor(c.markerBuoys * dq)))
       const W = Math.max(120, c.range * 0.78)
       const A = bm.instanceMatrix.array as Float32Array
       for (let i = 0; i < n; i++) {
@@ -242,7 +244,7 @@ export function Drifters() {
 
     // ---- foam patches (flat, on the surface)
     {
-      const n = Math.min(MAX_FOAM, Math.max(0, Math.floor(c.foamPatches)))
+      const n = Math.min(MAX_FOAM, Math.max(0, Math.floor(c.foamPatches * dq)))
       const W = Math.max(100, c.range * 0.62)
       const A = fm.instanceMatrix.array as Float32Array
       for (let i = 0; i < n; i++) {
@@ -268,7 +270,7 @@ export function Drifters() {
 
     // ---- seabirds circling low over the water
     {
-      const n = Math.min(MAX_BIRDS, Math.max(0, Math.floor(c.seabirds)))
+      const n = Math.min(MAX_BIRDS, Math.max(0, Math.floor(c.seabirds * dq)))
       const W = Math.max(160, c.range * 1.3)
       const A = rm.instanceMatrix.array as Float32Array
       for (let i = 0; i < n; i++) {

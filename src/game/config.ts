@@ -30,11 +30,14 @@ export const config = {
     /** multiplies the box inertia (stability cheat) */
     inertiaScale: 2.0,
     maxThrust: 3000,
-    /** speed hold: forward speed (m/s) targeted at full lever (~140 km/h), thrust gain (N per m/s short of it) and the
-     *  extra thrust available on top of maxThrust (N) */
-    speedHoldTarget: 39,
+    /** speed hold (a governor for the CURRENT throttle, not a cruise control): the boat is held at throttle * speedHoldTarget
+     *  (m/s; 28 = ~100 km/h at full throttle): thrust gain (N per m/s short of it), the extra thrust available on top of
+     *  maxThrust (N), and the speed margin (m/s) over which thrust fades out above it. With the key released the throttle
+     *  ramps to 0, so the target is 0 and the boat simply coasts on hull drag. */
+    speedHoldTarget: 27.6,
     speedHoldGain: 8000,
     speedHoldMax: 6800,
+    speedHoldFade: 0.8,
     reverseFactor: 0.3,
     nozzleMaxAngleDeg: 25,
     /** nozzle position (local): stern, below the waterline */
@@ -42,13 +45,13 @@ export const config = {
     nozzleZ: 1.6,
     /** local y the thrust acts at (0 = through the centre of mass: no bow-up pitch from the thrust) */
     thrustLineY: 0,
-    /** input smoothing (units of full range per second) */
-    throttleRise: 0.6,
-    throttleFall: 3.0,
+    /** hull-side input smoothing (full range per second); the player-facing ramp (1 s up, 0.7 s down) is in config.controls */
+    throttleRise: 3,
+    throttleFall: 4,
     steerRate: 3.5,
     /** quadratic drag coefficients (N s^2/m^2), linear (N s/m) */
     dragForward: 42,
-    dragForwardLinear: 40,
+    dragForwardLinear: 22,
     dragLateral: 520,
     dragLateralLinear: 400,
     dragVertical: 300,
@@ -74,7 +77,7 @@ export const config = {
     /** wetted fraction of the hull while fully on plane (what the drag / lift act on instead of momentary wave contact) */
     planeWetFraction: 0.84,
     /** forward drag multiplier when fully on plane */
-    planeDragFactor: 0.12,
+    planeDragFactor: 0.045,
     /** bow-up pitch torque when on plane (N m) */
     planePitchTorque: 350,
     /** fraction of weight carried by dynamic lift when on plane */
@@ -90,7 +93,7 @@ export const config = {
     /** air-time torque leveling the hull (N m/rad) */
     airLevel: 800,
     /** yaw torque per (steer * forward speed) from rudder/keel */
-    rudder: 60,
+    rudder: 100,
     /** roll torque per (yawRate * speed); banks into the turn */
     lean: 20,
   },
@@ -103,17 +106,20 @@ export const config = {
     towDamp: 0,
     /** damping rate (1/s) of the glider's vertical swing across the taut rope (kills the elevation pendulum) */
     /** one-sided tow damper (1/s): resists the glider closing on the boat along a taut line (anti-slack; never pushes it forward), fades near the water */
-    /** winch pay-out follow: push on the glider (1/s per m/s the line outruns it), capped at payFollowMaxG g, plus payLiftAssist (fraction of weight) at payAssistRate m/s of pay-out */
-    payFollowGain: 10,
+    /** REMOVED arcade assists (kept at 0 so the leva panel / tests can switch them back on): pay-out follow push (1/s per m/s
+     *  the line outruns the glider, capped at payFollowMaxG g), weight carry while paying out (fraction of weight at
+     *  payAssistRate m/s), line-end snubber (1/s, capped at snubMaxG g, over the last snubTime s of slack) */
+    payFollowGain: 0,
     payFollowMaxG: 2,
-    payLiftAssist: 0.45,
+    payLiftAssist: 0,
     payAssistRate: 12,
-    /** line-end snubber: brakes a glider still drifting out faster than the line by snubGain (1/s), capped at snubMaxG g, over the last snubTime s of slack */
-    snubGain: 6,
+    snubGain: 0,
     snubMaxG: 2,
     snubTime: 0.5,
-    towCloseDamp: 4,
-    towSwingDamp: 6,
+    /** anti-closing damper (1/s, one-sided, high up only) and the vertical swing damper (1/s): the remaining stabilisers,
+     *  much weaker than before; the rope's own Kelvin-Voigt damping and the wing's aerodynamic damping do the rest */
+    towCloseDamp: 1.5,
+    towSwingDamp: 2,
     /** cap (N) on the upward rope pull on the boat, so the nozzle stays in the water */
     boatPullUpMax: 120,
     /** kite window: the rope elevation (deg above the boat's horizontal plane) where lift starts to fade, and the
@@ -132,7 +138,7 @@ export const config = {
     /** nose-down trim added at the edge (deg of commanded alpha) */
     windowNoseDownDeg: 10,
     /** extra downward force at the edge, as a fraction of the glider's weight (grows with edge^2) */
-    windowSinkG: 0.4,
+    windowSinkG: 0.2,
     /** extra downward force (x weight) that ramps in over 8 deg beyond maxElevationDeg: the hard cap */
     windowHardG: 2,
   },
@@ -271,7 +277,7 @@ export const config = {
       wingArea: 3.6,
       liftBoost: 1.4,
       /** above this airspeed (m/s) lift grows only at liftOverRate of the extra speed (lift ~ v^2 below it) */
-      liftRefSpeed: 22,
+      liftRefSpeed: 40,
       liftOverRate: 0.25,
       /** lift slope (1/rad), zero-lift offset (deg), stall angle (deg) and the width over which the stall develops (deg) */
       CLalpha: 3.4,
@@ -305,6 +311,19 @@ export const config = {
       flareLoAlt: 3,
       flareSink: 3,
       flareGain: 2,
+      /** ALTITUDE HOLD (autopilot on the commanded alpha while there is no W/S input): outer loop climb-rate target = holdKp * altitude
+       *  error (clamped to +-holdMaxClimb m/s); inner loop alpha = feed-forward level alpha + holdKv * climb-rate error + integral
+       *  (holdKi, anti-windup). On release the held altitude is where the glider would settle: y + climb rate * holdLead s.
+       *  The held altitude never exceeds the kite window (rope elevation holdWindowDeg) and never goes below holdMinAlt m above the water. */
+      holdKp: 0.8,
+      holdKv: 0.1,
+      holdKi: 0.04,
+      holdMaxClimb: 3,
+      holdLead: 0.8,
+      holdWindowDeg: 38,
+      holdMinAlt: 2,
+      /** LOW SPEED hint: the autopilot is out of alpha (at maxAlpha) and the glider is still sinking faster than this (m/s) */
+      lowSpeedSink: 0.8,
       /** flight-path feedback on the commanded alpha (phugoid damping): alpha target -= pathDamp * path angle */
       pathDamp: 0.35,
       pitchStiff: 14,
@@ -333,11 +352,14 @@ export const config = {
       planeFull: 12,
       planeDragCut: 0.75,
       planeLift: 1.0,
+      /** wingtip clearance (m) kept over the water when banking, and the half span (m): the bank command fades before a tip touches */
+      tipClearance: 0.3,
+      tipHalfSpan: 1.3,
       /** crash limits */
-      /** vertical impact speed (m/s), nose-down pitch (deg) into the water, bank (deg) with a tip in the water */
+      /** CRASHED only when the glider really enters the water: vertical impact speed (m/s), nose-down pitch (deg) into the water.
+       *  (No airborne rule, and no wingtip rule: a tip that touches just drags.) */
       crashVy: 5,
       crashNoseDeg: 25,
-      crashBankDeg: 40,
       /** fully submerged: centre this far under the surface (m); stopped in the water: speed (m/s) */
       crashSubmerge: 0.5,
       crashStopSpeed: 1.5,
@@ -345,8 +367,6 @@ export const config = {
       launchAssist: 0.8,
       /** torque authority floor while the wings are still folding (fraction) */
       minAuthority: 0.5,
-      /** minimum speed (m/s) for a wing-tip hit to count */
-      crashWingSpeed: 12,
       /** alpha (fraction of stall) for the HUD stall warning */
       stallWarnFrac: 0.85,
     },
@@ -373,7 +393,7 @@ export const config = {
     /** linear density (kg/m) */
     density: 0.06,
     /** axial stiffness EA (N): a soft tow line, about 10 % stretch at 400 N */
-    EA: 160000,
+    EA: 30000,
     /** rope diameter (m) for air drag */
     diameter: 0.009,
     airCd: 1.2,
@@ -381,7 +401,7 @@ export const config = {
     /** extra linear air/structural damping (1/s) */
     airDamp: 0.15,
     /** axial damping time tau = c / k (s): Kelvin-Voigt damping of every segment (kills axial ringing) */
-    dampTime: 0.06,
+    dampTime: 0.15,
     /** constant-tension winch (glider): slack (m) beyond this is reeled in automatically ... */
     takeUpStart: 1.5,
     /** ... at up to this rate (m/s); the player's chosen length is restored by payout once the line pulls again */
@@ -389,7 +409,7 @@ export const config = {
     /** no take-up while sinking faster than this (m/s), or below 3 m altitude, or while paying out with Q */
     takeUpMaxSink: 3,
     /** take-up stays off this long (s) after the player releases Q */
-    takeUpHold: 1.5,
+    takeUpHold: 0.1,
     /** net buoyancy at full immersion, in multiples of the rope weight (floats when > 1) */
     buoyancy: 1.6,
     /** immersion depth for full wetness (m) */
@@ -409,20 +429,22 @@ export const config = {
     winchPower: 40000,
     /** winch speed change limit (m/s^2) */
     winchAccel: 80,
+    /** slip clutch: while paying out, a stop never lets the line tension exceed about this (N): the drum slips instead of snatching */
+    slipTension: 900,
     /** winch braking (m/s^2) when the key is released or the target is reached: a gentle stop, so the glider is not snatched */
     winchBrake: 25,
     /** extra rope length beyond the winch -> mount distance while docked (m) */
     dockedSlack: 0.3,
     /** glider tow: pay-out slows to a stop as slack builds up past half of this, and stops at this much (m) */
-    paySlackLimit: 8,
+    paySlackLimit: 3,
     /** pay-out speed cap with the glider on the line (m/s) */
     gliderPayRate: 16,
-    /** while the glider is above payFloorAlt (m) the pay-out never drops below this speed (m/s), even on a slack-ish line */
-    payFloorRate: 15,
-    payFloorAlt: 5,
+    /** drum drag brake: payout fades out as the glider's airspeed falls from (payAirspeedMin + payAirspeedBand) to payAirspeedMin of the boat speed */
+    payAirspeedMin: 0.6,
+    payAirspeedBand: 0.1,
     /** glider pay-out is drawn by the glider: it starts above payTensionMin (N) and reaches the full rate at payTensionFull */
-    payTensionMin: 100,
-    payTensionFull: 250,
+    payTensionMin: 30,
+    payTensionFull: 120,
     /** rope length when the kite test is started (m) */
     kiteLength: 25,
   },
@@ -452,8 +474,9 @@ export const config = {
   controls: {
     /** glider pitch / roll axis smoothing (full range per second) */
     axisRate: 12,
-    /** boat throttle lever speed (full range per second) */
-    leverRate: 0.6,
+    /** hold-to-accelerate throttle: seconds from 0 to full while the arrow is held, and from full to 0 after it is released */
+    throttleRiseTime: 1.0,
+    throttleFallTime: 0.7,
   },
   game: {
     /** boat speed (m/s) needed to launch */
@@ -464,7 +487,7 @@ export const config = {
     /** extra rope length at launch (m) */
     launchSlack: 1,
     /** the winch pays out to this length during the launch (m), so the jump does not snatch the rope */
-    launchRope: 3.5,
+    launchRope: 5,
     /** blend of the rig from the plate to the body at launch (s) */
     launchBlend: 0.2,
     /** dock conditions */
@@ -474,9 +497,8 @@ export const config = {
     dockDistance: 2.5,
     dockRelSpeed: 5,
     dockTime: 1.0,
-    /** crash: camera hold / respawn delay (s) and the throttle lever on respawn */
+    /** crash: camera hold / respawn delay (s) */
     respawnDelay: 2,
-    respawnLever: 0.4,
   },
   /** shared by the chase cameras (glider + boat). Stiffnesses are critically-damped spring frequencies (rad/s). */
   flightCam: {
@@ -614,6 +636,11 @@ export const config = {
     foamPatches: 90,
     seabirds: 26,
     range: 340,
+  },
+  /** render quality: auto (starts high, steps down to medium / low when the average frame time is high) or a fixed level.
+   *  Scales the ocean grid, ocean / sky shader octaves, spray + drifter counts and the pixel ratio (capped at 1.5). See game/quality.ts */
+  quality: {
+    setting: 'auto' as 'auto' | 'low' | 'medium' | 'high',
   },
   environment: {
     sunElevationDeg: 38,

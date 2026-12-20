@@ -10,6 +10,7 @@ import { fx } from '../render/fx'
 /** metres of target length per wheel delta unit (one notch = 100) */
 const WHEEL_M_PER_UNIT = 0.04
 
+let lastWinch = 0
 let seenSerial = -1
 let seenState = world.game.state
 /** On a game state change: pick the default camera and fire one-shot effects. A manual pick holds until the next change. */
@@ -45,6 +46,9 @@ export function SimRunner() {
     if (input.consumePressed('Backquote')) config.debug.showLeva = !config.debug.showLeva
     const n = loop.advance(delta, (dt) => {
       readPlayerInput(world.game.input)
+      const w = world.game.input.winch
+      if (w !== 0 && w !== lastWinch && world.game.state === 'TOWED') useGame.getState().noteWinchUse()
+      lastWinch = w
       world.step(dt)
       input.endStep() // edges are visible to exactly one sim step
     })

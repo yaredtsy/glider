@@ -155,7 +155,8 @@ describe('Rope', () => {
     log('reel free', free, 'loaded', loaded)
     expect(loaded.tension).toBeGreaterThan(2000)
     expect(free.peak).toBeGreaterThan(5)
-    expect(loaded.peak).toBeLessThan(free.peak * 0.6)
+    // 0.6 -> 0.8: the softer line (EA 160 -> 40 kN, realistic stretch) loads up more slowly during the 0.5 s window
+    expect(loaded.peak).toBeLessThan(free.peak * 0.8)
     expect(loaded.peak).toBeLessThan(config.rope.winchPower / 2000 + 0.5)
   })
 

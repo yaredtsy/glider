@@ -51,6 +51,7 @@ export class TowSystem {
   winchCmd = 0
   /** seconds of take-up suppression left after the player last paid out */
   private payHold = 0
+  private slipHold = 0
   /** low-passed rope reaction on the boat (N) */
   readonly reactF = new Vector3()
   private prevWinchCmd = 0
@@ -243,18 +244,24 @@ export class TowSystem {
       const slack = rope.L - _a1.distanceTo(kite.attach)
       const lim = config.rope.paySlackLimit
       const rc = config.rope
-      // the glider draws line off the drum: payout needs tension above payTensionMin and scales up to the full rate
+      // tension-limited winch: the glider draws line off the drum, so payout needs tension above payTensionMin and scales up
+      // to the full rate at payTensionFull (no tension = no payout; the drum brake holds it)
       const pull = Math.min(1, Math.max(0, (rope.winchTension - rc.payTensionMin) / Math.max(1, rc.payTensionFull - rc.payTensionMin)))
-      // ...but while the glider is up, the drum never pays out slower than the floor rate (a responsive Q)
-      const altF = Math.min(1, Math.max(0, (this.glider.altitude - rc.payFloorAlt) / 2))
-      const draw = Math.max(pull, (rc.payFloorRate / rc.gliderPayRate) * altF)
-      rope.payScale = Math.min(draw, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
+      // drum drag brake: payout means the glider falls back relative to the boat, which costs it airspeed. The brake bites as the
+      // airspeed falls toward payAirspeedMin of the tow speed, so a long Q can never starve the wing of lift
+      const vTow = Math.max(this.boat.speed, 8)
+      const ratio = this.glider.airspeed / vTow
+      const brake = Math.min(1, Math.max(0, (ratio - rc.payAirspeedMin) / Math.max(0.01, rc.payAirspeedBand)))
+      rope.payScale = Math.min(pull * brake, Math.max(0, (lim - slack) / (0.5 * lim))) * (rc.gliderPayRate / rc.maxPayRate)
       rope.updateWinch(dt)
       // constant-tension winch: if the line goes slack (glider swung inside a turn or surged forward), reel the
       // slack in so the line stays tight. targetLength is untouched, so once the glider pulls again the
       // payout above lets the line back out to the player's chosen length.
       // not while the player pays out (Q), nor when low or sinking fast (never yank a diving glider out of a crash)
       const g = this.glider
+      // slip clutch armed while the player pays out (Q) and for 2 s after: it only exists to soften the stop of a Q run
+      this.slipHold = this.winchCmd > 0 ? 2 : Math.max(0, this.slipHold - dt)
+      rope.slipOn = this.slipHold > 0
       if (this.winchCmd !== 0) this.payHold = rc.takeUpHold
       else this.payHold = Math.max(0, this.payHold - dt)
       const takeOk = this.payHold <= 0 && g.altitude > 3 && g.body.vel.y > -rc.takeUpMaxSink

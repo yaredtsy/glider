@@ -48,6 +48,8 @@ export class Rope {
   reelState: ReelState = 'HOLD'
   /** 0..1 scale on the pay-out rate (the tow system brakes the winch when too much slack has built up) */
   payScale = 1
+  /** the slip clutch is armed (the tow system arms it while / just after the player pays out) */
+  slipOn = false
   /** signed winch speed (m/s, + = paying out) */
   winchSpeed = 0
   /** low-passed tension at the winch (N) used by the power limit */
@@ -165,6 +167,12 @@ export class Rope {
     if (Math.abs(dL) > 1e-4) {
       const rate = dL > 0 ? c.maxPayRate * this.payScale : Math.min(c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
       vTarget = dir * Math.min(rate, Math.sqrt(2 * c.winchBrake * Math.abs(dL)))
+    }
+    // slip clutch (tension-limited drum): a stop that would snatch the line (tension above slipTension while paying out) lets
+    // the drum keep turning until the tension eases, instead of the glider being yanked by an instant stop
+    if (this.slipOn && this.winchSpeed > 0.5 && vTarget < this.winchSpeed && Math.max(this.tensionA, this.tensionB) > c.slipTension) {
+      vTarget = this.winchSpeed
+      this.targetLength = Math.max(this.targetLength, this.L + 0.3)
     }
     const dv = vTarget - this.winchSpeed
     // speeding up is limited by winchAccel, slowing down by the (gentler) winchBrake

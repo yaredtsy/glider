@@ -34,6 +34,9 @@ const BUOY_CLEAR = 18 // keep the spawn area clear (m)
 const BUOY_ANG_DAMP = 1.2
 /** righting torque per kg per rad (weighted keel) */
 const BUOY_RIGHTING = 12
+/** buoys farther than this from the boat (m) skip the rigid-body physics: they just ride the surface height, refreshed every BUOY_FAR_EVERY steps */
+const BUOY_NEAR = 140
+const BUOY_FAR_EVERY = 6
 const BUOY_SIZE = { radius: 0.32, height: 0.9 }
 
 /** Small deterministic PRNG so resets are repeatable. */
@@ -109,11 +112,28 @@ export class World {
     }
   }
 
+  private stepCount = 0
+
   step(dt: number) {
     const g = config.sim.gravity
     this.game.step(dt, this.time)
     this.tow.step(dt, this.time)
-    for (const b of this.buoys) {
+    const bp = this.towboat.body.pos
+    const k = this.stepCount++
+    for (let bi = 0; bi < this.buoys.length; bi++) {
+      const b = this.buoys[bi]
+      const dx = b.body.pos.x - bp.x
+      const dz = b.body.pos.z - bp.z
+      if (dx * dx + dz * dz > BUOY_NEAR * BUOY_NEAR) {
+        // far LOD: nobody can see the bobbing detail, so no rigid-body step; follow the surface height and stay upright
+        b.body.prevPos.copy(b.body.pos)
+        if ((k + bi) % BUOY_FAR_EVERY === 0) {
+          b.body.pos.y = heightAt(b.body.pos.x, b.body.pos.z, this.time) + BUOY_SIZE.height / 2 - config.buoyancy.draft
+          b.body.vel.set(0, 0, 0)
+          b.body.angVel.set(0, 0, 0)
+        }
+        continue
+      }
       // buoyancy params depend on tunables; recompute so leva changes apply live
       b.buoyancy = buoyancyParamsFor(b.body.mass, b.points.length, config.buoyancy, g, b.buoyancy)
       _g.set(0, -b.body.mass * g, 0)

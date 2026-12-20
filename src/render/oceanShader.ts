@@ -55,6 +55,7 @@ uniform float uDetail;
 uniform float uDetailScale;
 uniform float uFlecks;
 uniform float uSparkle;
+uniform float uDetailOct;
 varying vec2 vX0;
 varying vec3 vWorldPos;
 #include <fog_pars_fragment>
@@ -112,12 +113,14 @@ void main() {
   vec2 dq = vX0 * uDetailScale;
   vec2 flow = vec2(0.45, 0.2) * uTime;
   vec3 n1 = noised(dq * 0.9 + flow);
-  vec3 n2 = noised(dq * 2.3 - flow * 1.3 + 17.0);
-  vec3 n3 = noised(dq * 5.7 + flow * 0.7 + 41.0);
   float f1 = 1.0 - smoothstep(60.0, 380.0, dist);
+  vec2 slope = n1.yz * 0.10 * f1;
+  // finer octaves only when the quality level asks for them and the pixel is close enough to see them
   float f2 = 1.0 - smoothstep(30.0, 180.0, dist);
+  if (uDetailOct > 1.5 && f2 > 0.0) slope += noised(dq * 2.3 - flow * 1.3 + 17.0).yz * 0.07 * f2;
   float f3 = 1.0 - smoothstep(14.0, 80.0, dist);
-  vec2 slope = (n1.yz * 0.10 * f1 + n2.yz * 0.07 * f2 + n3.yz * 0.05 * f3) * uDetailScale * uDetail;
+  if (uDetailOct > 2.5 && f3 > 0.0) slope += noised(dq * 5.7 + flow * 0.7 + 41.0).yz * 0.05 * f3;
+  slope *= uDetailScale * uDetail;
   N = normalize(N + vec3(-slope.x, 0.0, -slope.y));
 
   vec3 L = normalize(uSunDir);
@@ -191,6 +194,7 @@ export function createOceanUniforms() {
       uDetailScale: { value: 1 },
       uFlecks: { value: 0.7 },
       uSparkle: { value: 1 },
+      uDetailOct: { value: 3 },
     },
   ])
 }

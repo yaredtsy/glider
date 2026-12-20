@@ -5,7 +5,7 @@ import type { PlayerInput } from './stateMachine'
  * THE single place that maps input devices to game intent (user-specified, PLAN 4.7).
  *
  *   Glider      W / S   pitch up / down          A / D   lean + turn left / right
- *   Tow boat    Up / Down  move the throttle lever (it stays where it is left; below 0 is reverse)
+ *   Tow boat    Up (hold) accelerate, release = throttle falls off and the boat coasts; Down brake / reverse
  *               Left / Right  steer
  *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
  *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)

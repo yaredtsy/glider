@@ -27,8 +27,11 @@ export interface HudState {
   /** game flow */
   gameState: 'RIDING' | 'LAUNCHING' | 'TOWED' | 'DOCKING' | 'CRASHED'
   prompt: string
-  /** boat throttle lever (-1..1) */
-  lever: number
+  /** the autopilot is out of alpha and the glider is still sinking: the tow is too slow */
+  lowSpeed: boolean
+  /** held rope keys: +1 Q (out), -1 E (in), 0 none; max rope length (m) */
+  winchKey: number
+  ropeMax: number
   /** flight block (glider or test kite on the line) */
   flying: boolean
   flightAlt: number
@@ -60,7 +63,9 @@ export const useHud = create<HudState>((set) => ({
   kiteAirspeedKmh: 0,
   gameState: 'RIDING',
   prompt: '',
-  lever: 0,
+  lowSpeed: false,
+  winchKey: 0,
+  ropeMax: 140,
   flying: false,
   flightAlt: 0,
   flightSpeedKmh: 0,
@@ -73,8 +78,11 @@ export const useHud = create<HudState>((set) => ({
 const CYCLE: CameraMode[] = ['glider', 'chase', 'tow', 'inspect', 'debug']
 
 /** Low-frequency game UI state (changes on key presses). */
-export const useGame = create<{ cameraMode: CameraMode; cycleCamera: () => void; setCamera: (m: CameraMode) => void }>((set) => ({
+export const useGame = create<{ cameraMode: CameraMode; cycleCamera: () => void; setCamera: (m: CameraMode) => void; winchUses: number; noteWinchUse: () => void }>((set) => ({
   cameraMode: 'chase',
+  /** how many times the player has pressed Q / E (the rope helper fades after a few) */
+  winchUses: 0,
+  noteWinchUse: () => set((s) => ({ winchUses: s.winchUses + 1 })),
   cycleCamera: () => set((s) => ({ cameraMode: CYCLE[(CYCLE.indexOf(s.cameraMode) + 1) % CYCLE.length] })),
   setCamera: (m) => set({ cameraMode: m }),
 }))

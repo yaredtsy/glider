@@ -2,11 +2,13 @@ import { Canvas } from '@react-three/fiber'
 import { config } from './game/config'
 import { DebugPanel } from './game/DebugPanel'
 import { input } from './game/input'
+import { QUALITY_PRESETS, useQuality } from './game/quality'
 import { useGame } from './game/store'
 import { SimRunner } from './game/SimRunner'
 import { CameraRig } from './render/CameraRig'
 import { Environment } from './render/Environment'
 import { Ocean } from './render/Ocean'
+import { QualityManager } from './render/QualityManager'
 import { Buoys } from './render/Buoys'
 import { Drifters } from './render/Drifters'
 import { Landmarks } from './render/Landmarks'
@@ -21,19 +23,26 @@ import { HudUpdater } from './ui/HudUpdater'
 
 export default function App() {
   const cameraMode = useGame((s) => s.cameraMode)
+  const level = useQuality((s) => s.level)
+  // pixel ratio cap per quality level (never above 1.5)
+  const dprMax = Math.min(1.5, QUALITY_PRESETS[level].dpr)
   return (
     <>
       <Canvas
-        dpr={[1, 2]}
+        dpr={[1, dprMax]}
         camera={{ position: config.camera.debugStart, fov: 60, near: 0.2, far: 6000 }}
         gl={{ antialias: true }}
         onCreated={({ gl }) => {
           gl.domElement.tabIndex = 0
           input.attach(gl.domElement)
+          // diagnostics for the headless preview: renderer.info (draw calls / triangles) via window.__gl
+          ;(window as unknown as { __gl?: unknown; __cfg?: unknown }).__gl = gl
+          ;(window as unknown as { __cfg?: unknown }).__cfg = config
         }}
         style={{ position: 'fixed', inset: 0, background: '#000' }}
       >
         <SimRunner />
+        <QualityManager />
         <Environment />
         <Ocean />
         <Landmarks />

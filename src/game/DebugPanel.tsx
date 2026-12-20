@@ -25,6 +25,9 @@ export function DebugPanel() {
     return () => clearInterval(id)
   }, [])
 
+  useControls('Quality', () => ({
+    setting: { value: config.quality.setting, options: ['auto', 'low', 'medium', 'high'], onChange: (v: 'auto' | 'low' | 'medium' | 'high') => (config.quality.setting = v) },
+  }))
   useControls('Waves', () => bind(config.waves, { seaState: { min: 0, max: 1.5, step: 0.01 }, iterations: { min: 2, max: 8, step: 1 } }))
   useControls('Sim', () => bind(config.sim, { gravity: { min: 1, max: 20, step: 0.01 }, timeScale: { min: 0, max: 2, step: 0.01 } }))
   useControls('Buoyancy', () =>
@@ -239,6 +242,13 @@ export function DebugPanel() {
       CYbeta: { min: 0, max: 3, step: 0.01 },
       trimDeg: { min: -5, max: 20, step: 0.1 },
       pathDamp: { min: 0, max: 2, step: 0.01 },
+      holdKp: { min: 0, max: 2, step: 0.01 },
+      holdKv: { min: 0, max: 0.5, step: 0.005 },
+      holdKi: { min: 0, max: 0.3, step: 0.005 },
+      holdMaxClimb: { min: 0.5, max: 8, step: 0.1 },
+      holdLead: { min: 0, max: 3, step: 0.05 },
+      holdWindowDeg: { min: 10, max: 55, step: 0.5 },
+      holdMinAlt: { min: 0, max: 8, step: 0.1 },
       pitchStiff: { min: 0, max: 12, step: 0.05 },
       maxAlphaDeg: { min: 8, max: 30, step: 0.1 },
       minAlphaDeg: { min: -10, max: 8, step: 0.1 },
@@ -265,8 +275,6 @@ export function DebugPanel() {
       crashNoseDeg: { min: 5, max: 90, step: 0.5 },
       crashSubmerge: { min: 0.1, max: 2, step: 0.05 },
       crashStopSpeed: { min: 0, max: 8, step: 0.1 },
-      crashBankDeg: { min: 5, max: 90, step: 0.5 },
-      crashWingSpeed: { min: 0, max: 20, step: 0.1 },
       stallWarnFrac: { min: 0.5, max: 1, step: 0.01 },
     }),
   )
@@ -283,10 +291,9 @@ export function DebugPanel() {
       dockRelSpeed: { min: 1, max: 15, step: 0.1 },
       dockTime: { min: 0.3, max: 3, step: 0.05 },
       respawnDelay: { min: 0.5, max: 6, step: 0.1 },
-      respawnLever: { min: -1, max: 1, step: 0.05 },
     }),
   )
-  useControls('Controls', () => bind(config.controls, { axisRate: { min: 0.5, max: 20, step: 0.1 }, leverRate: { min: 0.1, max: 3, step: 0.05 } }))
+  useControls('Controls', () => bind(config.controls, { axisRate: { min: 0.5, max: 20, step: 0.1 }, throttleRiseTime: { min: 0.2, max: 4, step: 0.05 }, throttleFallTime: { min: 0.2, max: 4, step: 0.05 } }))
   useControls('Test kite', () =>
     bind(config.kite, {
       mass: { min: 20, max: 300, step: 1 },

@@ -12,7 +12,7 @@ export interface PlayerInput {
   pitch: number
   /** glider: D = +1 (right bank), A = -1 */
   roll: number
-  /** boat throttle lever: ArrowUp = +1, ArrowDown = -1 (moves the lever, it stays where it is left) */
+  /** boat throttle key: ArrowUp held = +1 (accelerate), ArrowDown held = -1 (brake / reverse), released = 0 (throttle falls off) */
   leverDir: number
   /** boat steer: ArrowRight = +1 */
   steer: number
@@ -47,8 +47,8 @@ export class GameFlow {
   /** increments on every state change (camera auto-switch) */
   serial = 0
   readonly input: PlayerInput = makePlayerInput()
-  /** boat throttle lever, -1..1 */
-  lever = 0
+  /** boat throttle, -1..1: ramps up while the arrow is held and falls back to 0 when it is released (no persistent lever) */
+  throttle = 0
   /** smoothed glider axes */
   pitch = 0
   roll = 0
@@ -67,7 +67,7 @@ export class GameFlow {
     this.state = 'RIDING'
     this.stateTime = 0
     this.serial++
-    this.lever = 0
+    this.throttle = 0
     this.pitch = this.roll = 0
     this.canLaunch = this.dockAvailable = false
     const inp = this.input
@@ -108,8 +108,11 @@ export class GameFlow {
     const c = config
 
     // ---- boat hand controls (always)
-    this.lever = clamp(this.lever + inp.leverDir * c.controls.leverRate * dt, -1, 1)
-    boat.controls.throttle = this.lever
+    // hold-to-accelerate: up over throttleRiseTime while held, back to 0 over throttleFallTime when released
+    const thr = clamp(inp.leverDir, -1, 1)
+    const rate = (Math.abs(thr) > Math.abs(this.throttle) && thr * this.throttle >= 0 ? 1 / c.controls.throttleRiseTime : 1 / c.controls.throttleFallTime)
+    this.throttle = approach(this.throttle, thr, rate, dt)
+    boat.controls.throttle = this.throttle
     boat.controls.steer = clamp(inp.steer, -1, 1)
 
     // ---- glider axes (smoothed)
@@ -205,11 +208,11 @@ export class GameFlow {
     this.enter('CRASHED')
   }
 
-  /** Back on the boat: boat state is kept, only the lever is reset. */
+  /** Back on the boat: boat state is kept, only the throttle is reset. */
   private respawn() {
     this.tow.detachGlider()
     this.rider.reset()
-    this.lever = config.game.respawnLever
+    this.throttle = 0
     this.pitch = this.roll = 0
     this.enter('RIDING')
   }

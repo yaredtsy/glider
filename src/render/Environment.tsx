@@ -15,6 +15,7 @@ import {
 } from 'three'
 import { config } from '../game/config'
 import { createSkyUniforms, SKY_GRADIENT_GLSL, skyFragmentShader, skyVertexShader } from './skyShader'
+import { currentPreset } from '../game/quality'
 import { getSunDirection } from './sun'
 
 const _sun = new Vector3()
@@ -109,6 +110,9 @@ function SkyDome() {
     u.uSunGlow.value = sk.sunGlow
     u.uHaze.value = sk.hazeAmount
     u.uHazeHeight.value = sk.hazeHeight
+    const qp = currentPreset()
+    u.uOctaves.value = qp.skyOctaves
+    u.uShadow.value = qp.skyShadow ? 1 : 0
   })
 
   return <mesh ref={mesh} geometry={geometry} material={material} scale={DOME_RADIUS} renderOrder={-1000} frustumCulled={false} />

@@ -15,6 +15,7 @@ import {
   Vector3,
 } from 'three'
 import { config } from '../game/config'
+import { currentPreset } from '../game/quality'
 import { loop } from '../game/loop'
 import { fx } from './fx'
 import { world } from '../sim/world'
@@ -241,6 +242,8 @@ export function WaterFx() {
       pdrag: new Float32Array(SPRAY_N),
       pkind: new Uint8Array(SPRAY_N),
       shead: 0,
+      /** active pool size (quality level) */
+      cap: SPRAY_N,
       // emitter accumulators
       accRooster: 0,
       accSheet: 0,
@@ -261,8 +264,10 @@ export function WaterFx() {
     vx: number, vy: number, vz: number,
     life: number, size: number, grow: number, alpha: number, stretch: number, bright: number, drag: number, kind: number,
   ) => {
+    const cap = st.cap
+    if (st.shead >= cap) st.shead = 0
     const i = st.shead
-    st.shead = (st.shead + 1) % SPRAY_N
+    st.shead = (st.shead + 1) % cap
     st.px[i] = x
     st.py[i] = y
     st.pz[i] = z
@@ -286,7 +291,19 @@ export function WaterFx() {
     if (!wm || !sm) return
     const delta = Math.min(rawDelta, 0.1)
     const fxc = config.waterFx
-    const amount = fxc.amount
+    const qp = currentPreset()
+    // the spray pool and the emission follow the quality level (a smaller pool with the same rate would just recycle live particles)
+    const cap = Math.max(256, Math.floor(SPRAY_N * qp.sprayScale))
+    if (cap !== st.cap) {
+      for (let i = cap; i < SPRAY_N; i++) {
+        st.page[i] = 100
+        spray.param.array[i * 4] = 0
+        spray.param.array[i * 4 + 1] = 0
+      }
+      st.cap = cap
+      spray.geo.instanceCount = cap
+    }
+    const amount = fxc.amount * qp.sprayScale
     const boat = world.towboat
     const body = boat.body
     const t = world.time
@@ -627,10 +644,12 @@ export function WaterFx() {
     const SV = spray.vel.array as Float32Array
     const SA = spray.param.array as Float32Array
     const lowY = 0.5 + 2.4 * config.waves.seaState
-    for (let i = 0; i < SPRAY_N; i++) {
+    const live = st.cap
+    for (let i = 0; i < live; i++) {
       st.page[i] += delta
       const u = st.page[i] / st.plife[i]
       if (u >= 1) {
+        if (SA[i * 4] === 0 && SA[i * 4 + 1] === 0) continue // already hidden
         // hide: zero size / alpha (the quad degenerates)
         SA[i * 4] = 0
         SA[i * 4 + 1] = 0

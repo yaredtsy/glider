@@ -29,7 +29,7 @@ const _f = new Vector3()
 const _qi = new Quaternion()
 const _m = new Vector3()
 
-export type CrashReason = '' | 'impact' | 'tumble' | 'wing'
+export type CrashReason = '' | 'impact' | 'tumble'
 
 /** water contact points in the rig (hips) frame, with the share of the support each carries */
 const CONTACT: { x: number; y: number; z: number; w: number; tip: boolean }[] = [
@@ -112,6 +112,14 @@ export class Glider implements TowedBody {
   ropeDirZ = 0
   /** 0..1 how far past the kite window edge (0 = inside, 1 = at the edge limit); telemetry */
   windowEdge = 0
+  /** altitude hold (autopilot on the commanded alpha while there is no W/S input): held altitude (m, world y), integral term (rad) */
+  holdY = 0
+  holdI = 0
+  /** true while the autopilot is in charge (no pitch input) */
+  holdActive = false
+  /** HUD hint: the autopilot is out of alpha and the glider is still sinking (the tow is too slow to carry it) */
+  lowSpeed = false
+  private lowTimer = 0
   crashed = false
   crashReason: CrashReason = ''
 
@@ -164,6 +172,11 @@ export class Glider implements TowedBody {
     this.crashed = false
     this.crashReason = ''
     this.ropeElevation = this.ropeAzimuth = this.windowEdge = this.ropeTaut = 0
+    this.holdI = 0
+    this.holdActive = false
+    this.lowSpeed = false
+    this.lowTimer = 0
+    this.holdY = this.body.pos.y
     this.pitchCmd = this.rollCmd = 0
     this.standingHips(boat, _p)
     this.hipsToCg(_r).applyQuaternion(bb.quat)
@@ -393,7 +406,11 @@ export class Glider implements TowedBody {
       // ---- torques (body frame; + x = nose up, + y = nose left, + z = right wing up)
       const auth = c.minAuthority + (1 - c.minAuthority) * fold
       const pc = this.pitchCmd
-      const rc = this.rollCmd
+      // the pilot does not bank a wingtip into the water: roll authority toward the low wing fades as the tip clearance
+      // (altitude - span/2 * sin(bank)) runs out
+      const bankLim = Math.asin(clamp((this.altitude - c.tipClearance) / c.tipHalfSpan, 0, 1))
+      const bankSame = this.bank * this.rollCmd > 0 ? Math.abs(this.bank) : 0
+      const rc = this.rollCmd * (1 - smooth01((bankSame - 0.7 * bankLim) / (0.3 * bankLim + 0.04)))
       // W / S command the angle of attack the pitch stiffness drives toward
       // plus a little flight-path feedback (stability augmentation): climbing lowers the commanded alpha, sinking raises
       // it, which damps the long-period (phugoid) altitude swing on a short rope
@@ -403,14 +420,53 @@ export class Glider implements TowedBody {
       const pcEff = pc >= 0 ? pc : pc * diveAuth
       // ... and (while S is held) a sink-rate flare: pulling more nose-up the faster it sinks close to the water
       const flare = clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * (1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)))
-      const aTarget =
+      const aManual =
         (pcEff >= 0 ? c.trimDeg + pcEff * (c.maxAlphaDeg - c.trimDeg) : c.trimDeg + pcEff * (c.trimDeg - c.minAlphaDeg)) * DEG +
         flare * DEG +
         // lift-limited dive: S asks for a steady descent of about diveGammaDeg, so the nose-down attitude (alpha + path angle)
         // settles instead of the dive steepening without limit; the further past that angle, the more alpha is pulled in
         clamp(c.diveHold * (-gamma - -pcEff * Math.min(c.diveGammaDeg * DEG, Math.asin(Math.min(1, c.diveMaxSink / V)))), 0, 12 * DEG) * (pcEff < 0 ? 1 : 0) -
-        clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG) -
-        edge * tw.windowNoseDownDeg * DEG
+        clamp(c.pathDamp * gamma, -6 * DEG, 6 * DEG)
+      // ---- altitude hold: with no W/S input a PI loop (altitude error -> climb-rate target -> alpha) holds the altitude.
+      // While there is input the held altitude follows the glider (plus where its climb rate will carry it), so on release it
+      // captures and holds the new altitude smoothly.
+      const mw = smooth01(Math.abs(pc) / 0.15)
+      const hold = fold > 0.9 && !this.launching
+      const ay = b.pos.y
+      if (!hold || mw > 0 || !this.holdActive) {
+        this.holdY = ay + b.vel.y * c.holdLead
+        this.holdI = 0
+      }
+      this.holdActive = hold && mw < 1
+      let aTarget = aManual
+      if (hold && mw < 1) {
+        // kite window: never hold above the rope elevation limit (settle at its edge); never below holdMinAlt over the water
+        let hy = this.holdY
+        if (this.ropeDist > 2) {
+          const winchY = this.attach.y - this.ropeDirY * this.ropeDist
+          hy = Math.min(hy, winchY + this.ropeDist * Math.sin(c.holdWindowDeg * DEG))
+        }
+        hy = Math.max(hy, c.holdMinAlt + config.waves.seaState * 1.5) // a fixed floor (not the local wave height: that would chase the chop)
+        const vzT = clamp(c.holdKp * (hy - ay), -c.holdMaxClimb, c.holdMaxClimb)
+        const ev = vzT - b.vel.y
+        const ve = V <= c.liftRefSpeed ? V : c.liftRefSpeed + (V - c.liftRefSpeed) * c.liftOverRate
+        const qe = 0.5 * c.airDensity * ve * ve
+        // feed-forward: the alpha that carries the weight at this airspeed
+        const aff = clamp((b.mass * g) / Math.max(1, qe * S * c.CLalpha) - c.alpha0Deg * DEG, -4 * DEG, c.maxAlphaDeg * DEG)
+        const lo = c.minAlphaDeg * DEG
+        const hi = (c.maxAlphaDeg - 2) * DEG // the autopilot keeps a stall margin: it never asks for the stall alpha
+        let aHold = aff + c.holdKv * ev + this.holdI
+        // integral with anti-windup (the rope pull, the wing's real lift slope and the wind of the waves show up as an offset)
+        if ((aHold < hi || ev < 0) && (aHold > lo || ev > 0)) this.holdI = clamp(this.holdI + c.holdKi * ev * _dt, -10 * DEG, 10 * DEG)
+        aHold = clamp(aHold, lo, hi)
+        // out of alpha and still sinking: the tow is too slow to hold altitude
+        this.lowTimer = aHold >= hi - 0.5 * DEG && b.vel.y < -c.lowSpeedSink ? this.lowTimer + _dt : Math.max(0, this.lowTimer - 2 * _dt)
+        aTarget = aManual * mw + aHold * (1 - mw)
+      } else {
+        this.lowTimer = Math.max(0, this.lowTimer - 2 * _dt)
+      }
+      this.lowSpeed = this.lowTimer > 0.6
+      aTarget -= edge * tw.windowNoseDownDeg * DEG
       let tx = -q * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
       let tz = -q * c.rollControl * rc + q * c.rollLevel * this.bank + q * c.dihedral * beta
       let ty = -q * c.yawStiff * beta - q * c.yawCoord * rc
@@ -454,7 +510,6 @@ export class Glider implements TowedBody {
     const sp01 = clamp((rs - c.planeStart) / (c.planeFull - c.planeStart), 0, 1)
     const plane = sp01 * sp01 * (3 - 2 * sp01)
     let anyWet = false
-    let tipWet = false
     for (let i = 0; i < CONTACT.length; i++) {
       const cp = CONTACT[i]
       // point relative to the CG, rotated to world
@@ -463,7 +518,6 @@ export class Glider implements TowedBody {
       const depth = heightAt(_p.x, _p.z, t) - _p.y
       if (depth <= 0) continue
       anyWet = true
-      if (cp.tip) tipWet = true
       waterVelocityAt(_p.x, _p.z, t, _wv)
       b.pointVelocity(_p, _vp)
       const vx = _vp.x - _wv.x
@@ -485,7 +539,6 @@ export class Glider implements TowedBody {
       const speed = Math.hypot(rvx, vRelY, rvz)
       if (vRelY < -c.crashVy) this.crash('impact')
       else if (this.pitchAngle < -c.crashNoseDeg * DEG && speed > 3) this.crash('tumble')
-      else if (tipWet && Math.abs(this.bank) > c.crashBankDeg * DEG && speed > c.crashWingSpeed) this.crash('wing')
       else if (this.altitude < -c.crashSubmerge || (this.wet > 0.5 && speed < c.crashStopSpeed)) this.crash('impact')
     }
   }

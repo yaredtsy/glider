@@ -16,6 +16,9 @@ const approach = (cur: number, target: number, rate: number, dt: number) => {
   return Math.abs(d) <= m ? target : cur + Math.sign(d) * m
 }
 
+/** half-count of the along-heading taps the planing hull averages the surface over (2 * taps + 1 samples) */
+const FILTER_TAPS = 2
+
 /** depth over which a point/nozzle counts as fully wet (m) */
 const WET_RAMP = 0.1
 
@@ -72,6 +75,8 @@ export class TowBoat {
   private buoyancy: BuoyancyParams = { k: 0, dampingVertical: 0, dampingHorizontal: 0, maxDepth: 0 }
   private dimKey = ''
   private pts: Vector3[] = []
+  /** per-step scratch: filtered surface height under each hull point */
+  private readonly surfH = new Float64Array(16)
 
   constructor() {
     const c = config.towboat
@@ -146,16 +151,24 @@ export class TowBoat {
     const surface = (x: number, z: number, tt: number) => {
       if (reach < 0.05) return heightAt(x, z, tt)
       let h = 0
-      for (let k = -4; k <= 4; k++) h += heightAt(x + (hx / hl) * reach * (k / 4), z + (hz / hl) * reach * (k / 4), tt)
-      return h / 9
+      for (let k = -FILTER_TAPS; k <= FILTER_TAPS; k++) h += heightAt(x + (hx / hl) * reach * (k / FILTER_TAPS), z + (hz / hl) * reach * (k / FILTER_TAPS), tt)
+      return h / (2 * FILTER_TAPS + 1)
     }
-    applyBuoyancy(b, this.pts, this.buoyancy, t, surface)
+    // the (filtered) surface under every hull point is evaluated ONCE per step and shared by the buoyancy and the wetness
+    // pass (it used to be sampled twice: 2 x 8 points x 9 taps)
+    const np = this.pts.length
+    for (let i = 0; i < np; i++) {
+      b.localToWorld(this.pts[i], _p)
+      this.surfH[i] = surface(_p.x, _p.z, t)
+    }
+    let surfIdx = 0
+    applyBuoyancy(b, this.pts, this.buoyancy, t, () => this.surfH[surfIdx++])
 
     // wetness (smooth 0..1)
     let wet = 0
-    for (let i = 0; i < this.pts.length; i++) {
+    for (let i = 0; i < np; i++) {
       b.localToWorld(this.pts[i], _p)
-      const d = surface(_p.x, _p.z, t) - _p.y
+      const d = this.surfH[i] - _p.y
       wet += clamp(d / WET_RAMP, 0, 1)
     }
     const s = wet / this.pts.length
@@ -259,9 +272,13 @@ export class TowBoat {
       const ang = this.steer * ((c.nozzleMaxAngleDeg * Math.PI) / 180)
       _dir.set(0, 0, -1).applyAxisAngle(AXIS_Y, ang)
       let mag = (this.throttle >= 0 ? this.throttle : this.throttle * c.reverseFactor) * c.maxThrust
-      // speed hold: extra thrust (up to speedHoldMax) tracks the lever, so towing a glider does not slow the boat
+      // speed hold: a governor for the CURRENT (ramped) throttle. Extra thrust (up to speedHoldMax) holds throttle * speedHoldTarget
+      // so towing does not slow the boat, and thrust fades out above that speed (top speed ~100 km/h). With the key
+      // released the throttle, hence the target, ramps to 0 and the boat coasts on drag.
       if (this.throttle > 0) {
-        mag += clamp(c.speedHoldGain * (this.throttle * c.speedHoldTarget - this.forwardSpeed), 0, c.speedHoldMax)
+        const vTarget = this.throttle * c.speedHoldTarget
+        mag += clamp(c.speedHoldGain * (vTarget - this.forwardSpeed), 0, c.speedHoldMax)
+        mag *= clamp(1 - (this.forwardSpeed - vTarget) / c.speedHoldFade, 0, 1)
       }
       mag *= nw
       b.dirToWorld(_dir.multiplyScalar(mag), _f)

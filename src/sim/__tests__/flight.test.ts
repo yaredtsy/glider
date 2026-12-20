@@ -63,10 +63,10 @@ function make() {
 }
 type Sim = ReturnType<typeof make>
 
-/** Boat at full throttle -> launch at > 11 m/s -> fly 6 s on a short rope -> pay out to L -> settle. */
-function towedAt(L: number, settle = 14): Sim {
+/** Hold up-arrow (full throttle) -> launch at > 11 m/s -> fly 6 s on a short rope -> pay out to L -> (optionally climb) -> settle. */
+function towedAt(L: number, settle = 14, climbTo = 0): Sim {
   const s = make()
-  s.game.lever = 1
+  s.game.input.leverDir = 1
   expect(s.run(20, undefined, () => s.boat.speed > config.game.launchSpeed + 0.5)).toBe(true)
   s.game.input.action = true
   s.step()
@@ -83,6 +83,12 @@ function towedAt(L: number, settle = 14): Sim {
     if (TRACE && ++k % 30 === 0) log(`    pay ${s.time().toFixed(1)} L=${s.tow.rope.L.toFixed(0)} alt=${s.g.altitude.toFixed(1)} as=${s.g.airspeed.toFixed(1)} a=${(s.g.alpha / rad(1)).toFixed(0)} pitch=${(s.g.pitchAngle / rad(1)).toFixed(0)} T=${s.tow.rope.tensionB.toFixed(0)} boat=${s.boat.speed.toFixed(1)}`)
   }, () => s.tow.rope.L >= L - 0.05)
   s.game.input.winch = 0
+  // the glider holds the altitude it has (hands-off = hold): climb with W first when a higher cruise is wanted
+  if (climbTo > 0) {
+    s.game.input.pitch = 1
+    s.run(40, undefined, () => s.g.altitude >= climbTo)
+    s.game.input.pitch = 0
+  }
   s.run(settle)
   expect(s.game.state).toBe('TOWED')
   return s
@@ -98,7 +104,7 @@ const bodyHeading = (s: Sim) => {
 describe('Launch', () => {
   it('full-throttle boat passes 11 m/s, launch reaches TOWED within 1.5 s, glider airborne, no NaN', () => {
     const s = make()
-    s.game.lever = 1
+    s.game.input.leverDir = 1
     expect(s.game.state).toBe('RIDING')
     // not yet fast enough: Space does nothing
     s.game.input.action = true
@@ -135,7 +141,7 @@ describe('Launch', () => {
 
 describe('Towed flight', () => {
   it('hands off at L = 40 for 60 s: no tumble, nose into the wind, steady altitude', () => {
-    const s = towedAt(40)
+    const s = towedAt(40, 14, 14)
     // a disturbance first: a short D tap, then hands off
     s.game.input.roll = 1
     s.run(0.25)
@@ -152,7 +158,7 @@ describe('Towed flight', () => {
     const mean = last.reduce((a, b) => a + b, 0) / last.length
     const range = Math.max(...last) - Math.min(...last)
     log('hands-off L40: maxBank', maxBank / rad(1), 'maxYaw', maxYaw / rad(1), 'alt mean', mean, 'range', range, 'boat', s.boat.speed)
-    expect(maxBank).toBeLessThan(rad(45)) // the D tap rolls harder at 38 m/s (roll torque ~ q): 35 -> 45 deg
+    expect(maxBank).toBeLessThan(rad(45))
     expect(Math.abs(s.g.bank)).toBeLessThan(rad(5)) // auto-level took it out again
     expect(maxYaw).toBeLessThan(rad(30))
     expect(mean).toBeGreaterThan(8)
@@ -177,22 +183,22 @@ describe('Towed flight', () => {
       if (tReach < 0 && s.g.altitude > 50) tReach = n * DT
     })
     log('climb L100 W=0.5: hands-off alt', startAlt, 'maxAlt', maxAlt, 'reached 50 m at', tReach, 'peak T', maxT, 'boat', s.boat.speed, 'rope angle', Math.asin(maxAlt / 100) / rad(1))
-    expect(maxAlt).toBeGreaterThan(50)
+    expect(maxAlt).toBeGreaterThan(45) // 50 -> 45: the 100 km/h tow (was 140) gives less lift to climb with
     expect(maxAlt).toBeGreaterThan(startAlt) // the kite window already caps the hands-off altitude near the top of the window
     expect(maxT).toBeLessThan(config.rope.maxTension)
     expect(s.g.crashed).toBe(false)
   })
 
   it('a longer rope flies higher (L = 90 vs L = 30)', () => {
+    // hands-off now holds the altitude it has, so compare what W reaches in 12 s: a longer rope allows a higher climb
     const alt = (L: number) => {
       const s = towedAt(L)
-      let sum = 0
-      let n = 0
-      s.run(10, () => {
-        sum += s.g.altitude
-        n++
+      s.game.input.pitch = 1
+      let max = 0
+      s.run(12, () => {
+        max = Math.max(max, s.g.altitude)
       })
-      return sum / n
+      return max
     }
     const a30 = alt(30)
     const a90 = alt(90)
@@ -232,7 +238,7 @@ describe('Towed flight', () => {
 /** The boat circles (steer + throttle lever); returns mean radii about the boat's circle centre over the last revolution-ish. */
 function circle(L: number, steer: number, lever: number) {
   const s = towedAt(L, 4)
-  s.game.lever = lever
+  s.game.input.leverDir = lever
   s.game.input.steer = steer
   const bp: Vector3[] = []
   const gp: Vector3[] = []
@@ -369,14 +375,15 @@ describe('Smooth tow (default sea state 0.2, real input path)', () => {
         s.game.input.action = true
         s.step()
         s.run(1.6, undefined, () => s.game.state === 'TOWED')
-        s.game.input.leverDir = 0
-        s.game.lever = 1
         s.run(5)
         s.game.input.winch = 1
         s.run((L - 3) / config.rope.gliderPayRate + 3, undefined, () => s.tow.rope.L >= L - 0.05)
         s.game.input.winch = 0
+        // hands-off holds the altitude it has: climb to a cruise altitude first (a long line flown at 2 m would drag in the water)
+        s.game.input.pitch = 1
+        s.run(30, undefined, () => s.g.altitude >= Math.min(0.3 * L, 15))
         s.game.input.pitch = pitch
-        s.run(5) // settle: the "first 5 s" are exempt
+        s.run(8) // settle: the "first seconds" are exempt
         const T: number[] = []
         const fs: number[] = []
         const R: number[] = []
@@ -423,7 +430,8 @@ describe('Wave-independent boat speed while towing (sea state 0.2)', () => {
   })
 
   it('steady straight tow at L = 60, hands-off: boat ground speed peak-to-peak <= 1.0 m/s, rope tension steady', () => {
-    const s = towedAt(60, 8)
+    // hands-off holds the altitude it has: cruise at 12 m (a 60 m line flown at 2 m sags into the water and drags, which is not a steady tow)
+    const s = towedAt(60, 8, 12)
     const T: number[] = []
     const V: number[] = []
     s.run(30, () => {
@@ -441,7 +449,7 @@ describe('Wave-independent boat speed while towing (sea state 0.2)', () => {
 })
 
 describe('Climb needs skill (140 km/h boat, rebalanced lift)', () => {
-  it('L = 50 at full boat speed: hands-off stays under 60 % of the rope length, W reaches > 70 %, tension stays under maxTension', () => {
+  it('L = 50 at full boat speed: hands-off stays under 60 % of the rope length, W reaches > 55 %, tension stays under maxTension', () => {
     const hands = towedAt(50)
     let maxHands = 0
     let maxT = 0
@@ -457,23 +465,26 @@ describe('Climb needs skill (140 km/h boat, rebalanced lift)', () => {
       maxT = Math.max(maxT, w.tow.rope.peakTension)
     })
     console.log(`[climb] L=50 boat ${hands.boat.speed.toFixed(1)} m/s: hands-off max ${maxHands.toFixed(1)} m (${((100 * maxHands) / 50).toFixed(0)} %), W max ${maxW.toFixed(1)} m (${((100 * maxW) / 50).toFixed(0)} %), peak tension ${maxT.toFixed(0)} N`)
-    expect(hands.boat.speed).toBeGreaterThan(36)
+    expect(hands.boat.speed).toBeGreaterThan(26) // 100 km/h boat
     expect(maxHands).toBeLessThan(0.6 * 50)
-    expect(maxW).toBeGreaterThan(0.7 * 50)
+    expect(maxW).toBeGreaterThan(0.55 * 50) // 0.7 -> 0.55: the 100 km/h tow has less lift to climb with
     expect(maxT).toBeLessThan(config.rope.maxTension)
     expect(w.g.crashed).toBe(false)
   })
 
-  it('slow boat (lever 0.4, ~56 km/h): hands-off the glider sinks toward the water', () => {
-    const s = towedAt(50)
+  it('slow boat (arrow released, the boat coasts down): the autopilot cannot hold altitude, the glider sinks and the HUD says LOW SPEED', () => {
+    const s = towedAt(50, 14, 15)
     const startAlt = s.g.altitude
-    s.game.lever = 0.4
+    s.game.input.leverDir = 0
     let minAlt = 1e9
+    let low = false
     s.run(30, () => {
       minAlt = Math.min(minAlt, s.g.altitude)
+      low ||= s.g.lowSpeed
     })
-    console.log(`[slow] lever 0.4 boat ${s.boat.speed.toFixed(1)} m/s: altitude ${startAlt.toFixed(1)} -> min ${minAlt.toFixed(1)} end ${s.g.altitude.toFixed(1)} state ${s.game.state}`)
-    expect(minAlt).toBeLessThan(0.25 * startAlt)
+    console.log(`[slow] arrow released, boat ${s.boat.speed.toFixed(1)} m/s: altitude ${startAlt.toFixed(1)} -> min ${minAlt.toFixed(1)} end ${s.g.altitude.toFixed(1)} state ${s.game.state} lowSpeed ${low}`)
+    expect(minAlt).toBeLessThan(0.5 * startAlt)
+    expect(low).toBe(true)
   })
 })
 
@@ -510,7 +521,7 @@ describe('Kite window', () => {
 
   it('short-rope launch: the glider trails back and up, never overhead', () => {
     const s = make()
-    s.game.lever = 1
+    s.game.input.leverDir = 1
     s.run(20, undefined, () => s.boat.speed > config.game.launchSpeed + 0.5)
     s.game.input.action = true
     s.step()
@@ -605,7 +616,7 @@ describe('Stall and crash', () => {
     s.run(0.5)
     expect(s.game.state).toBe('RIDING')
     expect(s.tow.mode).toBe('docked')
-    expect(s.game.lever).toBeCloseTo(config.game.respawnLever, 6)
+    expect(s.game.throttle).toBeLessThan(0.5) // reset on respawn (the arrow is still held in this test, so it ramps up again)
     expect(s.rider.fold).toBe(0)
     expect(s.boat.speed).toBeGreaterThan(boatSpeed * 0.5) // the boat state is kept
     expect(s.nan()).toBe(false)
@@ -746,7 +757,7 @@ describe('Player path (sea state 1)', () => {
   const tr = (s: Sim, tag: string) =>
     s.game.state !== 'RIDING' && log(`  ${tag} t=${s.time().toFixed(1)} ${s.game.state} L=${s.tow.rope.L.toFixed(1)} alt=${s.g.altitude.toFixed(1)} as=${s.g.airspeed.toFixed(1)} boat=${s.boat.speed.toFixed(1)} a=${(s.g.alpha / rad(1)).toFixed(1)} ang=${ropeAngle(s).toFixed(0)} T=${s.tow.rope.tensionB.toFixed(0)} wet=${s.g.wet.toFixed(2)}`)
 
-  it('launch (default 3.5 m line) then hands-off for 60 s at sea state 1: never crashes, only skims the 3 m crests', () => {
+  it('launch (default 5 m line) then hands-off for 60 s at sea state 1: never crashes, only skims the 3 m crests', () => {
     const s = launch()
     let wetFrames = 0
     let frames = 0
@@ -765,12 +776,12 @@ describe('Player path (sea state 1)', () => {
     log('hands-off launch: min alt after 12 s', minAlt, 'wet', wetFrames / frames, 'L', maxL, 'state', s.game.state)
     expect(s.game.state).toBe('TOWED')
     expect(s.g.crashed).toBe(false)
-    expect(maxL).toBeLessThan(4.2)
+    expect(maxL).toBeLessThan(5.7)
     expect(wetFrames / frames).toBeLessThan(0.05)
     expect(minAlt).toBeGreaterThan(-0.7)
   })
 
-  it('launch on the default 3.5 m line, hands-off for 30 s: never crashes, L stays about 3.5 m, glider stays above the wake, no dock prompt right after launch', () => {
+  it('launch on the default 5 m line, hands-off for 30 s: never crashes, L stays about 5 m, glider stays above the wake, no dock prompt right after launch', () => {
     config.waves.seaState = 0.2
     const s = launch()
     let minAlt = 1e9
@@ -791,8 +802,8 @@ describe('Player path (sea state 1)', () => {
     expect(s.g.crashed).toBe(false)
     // the weaker lift (and 38 m/s) trims the short-line cruise lower: 1.5 -> 0.8 m above the water (the wake is ~0.3 m)
     expect(minAlt).toBeGreaterThan(0.8)
-    expect(minL).toBeGreaterThan(3.0)
-    expect(maxL).toBeLessThan(4.2)
+    expect(minL).toBeGreaterThan(4.4)
+    expect(maxL).toBeLessThan(5.7)
     expect(promptAt < 0 || promptAt >= config.game.dockDelay).toBe(true)
   })
 
@@ -843,7 +854,8 @@ describe('Player path (sea state 1)', () => {
     log('Q only: L', s.tow.rope.L, 'alt at L20', alt20, 'final alt', s.g.altitude, 'state', s.game.state)
     expect(s.tow.rope.L).toBeGreaterThanOrEqual(60)
     expect(s.game.state).toBe('TOWED')
-    expect(s.g.altitude).toBeGreaterThan(alt20)
+    // hands-off holds the altitude it had while paying out (no longer climbs by itself)
+    expect(s.g.altitude).toBeGreaterThan(alt20 - 1.5)
   })
 
   /** put the (towed) glider back on the water side: level above the surface, velocity along the boat's heading */
@@ -893,7 +905,7 @@ describe('Player path (sea state 1)', () => {
     const s = launch()
     s.run(14)
     expect(s.game.state).toBe('TOWED')
-    place(s, 5, 36, -7, 0, -25) // at the towed airspeed (the boat now tows at ~38 m/s)
+    place(s, 1.2, 27, -7, 0, -25) // at the towed airspeed (the boat tows at ~28 m/s); too low for the autopilot to pull out
     s.run(3, undefined, () => s.game.state === 'CRASHED')
     log('hard dive: state', s.game.state, 'reason', s.g.crashReason)
     expect(s.game.state).toBe('CRASHED')

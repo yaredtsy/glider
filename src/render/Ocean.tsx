@@ -1,8 +1,9 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Mesh, PlaneGeometry, ShaderMaterial, type Color, type Vector4 } from 'three'
 import { config } from '../game/config'
 import { FIXED_DT, loop } from '../game/loop'
+import { currentPreset, QUALITY_PRESETS, useQuality } from '../game/quality'
 import { world } from '../sim/world'
 import { writeWaveUniforms } from '../sim/waves'
 import { createOceanUniforms, oceanFragmentShader, oceanVertexShader } from './oceanShader'
@@ -11,13 +12,16 @@ import { getSunDirection } from './sun'
 export function Ocean() {
   const meshRef = useRef<Mesh>(null)
   const camera = useThree((s) => s.camera)
-  const { size, segments } = config.ocean
+  const { size } = config.ocean
+  const level = useQuality((s) => s.level)
+  const segments = QUALITY_PRESETS[level].oceanSegments
 
   const geometry = useMemo(() => {
     const g = new PlaneGeometry(size, size, segments, segments)
     g.rotateX(-Math.PI / 2)
     return g
   }, [size, segments])
+  useEffect(() => () => geometry.dispose(), [geometry])
 
   const material = useMemo(
     () =>
@@ -51,6 +55,7 @@ export function Ocean() {
     u.uDetailScale.value = config.ocean.detailScale
     u.uFlecks.value = config.ocean.flecks
     u.uSparkle.value = config.ocean.sparkle
+    u.uDetailOct.value = currentPreset().detailOctaves
     const c = cache.current
     if (c.deep !== config.ocean.deepColor) {
       c.deep = config.ocean.deepColor

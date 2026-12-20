@@ -61,9 +61,9 @@ function make() {
 type Sim = ReturnType<typeof make>
 
 /** Boat at full throttle -> launch at > 11 m/s -> fly 6 s on a short rope -> pay out to L -> settle. */
-function towedAt(L: number, settle = 14): Sim {
+function towedAt(L: number, settle = 14, climbTo = 0): Sim {
   const s = make()
-  s.game.lever = 1
+  s.game.input.leverDir = 1
   expect(s.run(20, undefined, () => s.boat.speed > config.game.launchSpeed + 0.5)).toBe(true)
   s.game.input.action = true
   s.step()
@@ -80,6 +80,12 @@ function towedAt(L: number, settle = 14): Sim {
     if (TRACE && ++k % 30 === 0) log(`    pay ${s.time().toFixed(1)} L=${s.tow.rope.L.toFixed(0)} alt=${s.g.altitude.toFixed(1)} as=${s.g.airspeed.toFixed(1)} a=${(s.g.alpha / rad(1)).toFixed(0)} pitch=${(s.g.pitchAngle / rad(1)).toFixed(0)} T=${s.tow.rope.tensionB.toFixed(0)} boat=${s.boat.speed.toFixed(1)}`)
   }, () => s.tow.rope.L >= L - 0.05)
   s.game.input.winch = 0
+  // hands-off holds the altitude it has: climb with W first when there must be room above the water
+  if (climbTo > 0) {
+    s.game.input.pitch = 1
+    s.run(40, undefined, () => s.g.altitude >= climbTo)
+    s.game.input.pitch = 0
+  }
   s.run(settle)
   expect(s.game.state).toBe('TOWED')
   return s
@@ -90,7 +96,7 @@ function towedAt(L: number, settle = 14): Sim {
 const deg = (r: number) => r / rad(1)
 function pitchStep(dir: 1 | -1) {
   // L = 60 (was 30): at 38 m/s and the lower hands-off altitude a 1.5 s S step on L = 30 reaches the water flare
-  const s = towedAt(60)
+  const s = towedAt(60, 14, 25)
   const a0 = s.g.alpha
   const p0 = s.g.pitchAngle
   const vy0 = s.g.body.vel.y
@@ -117,7 +123,7 @@ function pitchStep(dir: 1 | -1) {
   return { t63, t5, tRev, over, s }
 }
 function rollStep(dir: 1 | -1) {
-  const s = towedAt(30)
+  const s = towedAt(30, 14, 12)
   s.game.input.roll = dir
   let t10 = NaN
   let t63 = NaN
@@ -130,7 +136,7 @@ function rollStep(dir: 1 | -1) {
     fin = b
   })
   // 63% of the bank reached after 1.5 s
-  const s2 = towedAt(30)
+  const s2 = towedAt(30, 14, 12)
   s2.game.input.roll = dir
   tt = 0
   s2.run(1.5, () => {
@@ -141,7 +147,7 @@ function rollStep(dir: 1 | -1) {
   return { t10, t63 }
 }
 function winchRate(dir: 1 | -1, from = dir > 0 ? 10 : 60, to = dir > 0 ? 60 : 10) {
-  const s = towedAt(from)
+  const s = towedAt(from, 14, 15)
   const L0 = s.tow.rope.L
   s.game.input.winch = dir
   let t63 = NaN
@@ -160,7 +166,7 @@ function winchRate(dir: 1 | -1, from = dir > 0 ? 10 : 60, to = dir > 0 ? 60 : 10
   return { rate, t63, minAlt, ok }
 }
 function holdS(L: number, dir: 1 | -1 = -1, secs = 5) {
-  const s = towedAt(L, 20)
+  const s = towedAt(L, 20, Math.min(0.4 * L, 25))
   const alt0 = s.g.altitude
   s.game.input.pitch = dir
   let tt = 0
@@ -207,17 +213,20 @@ describe('Control responsiveness', () => {
     expect(e.minAlt).toBeGreaterThan(3)
   })
 
-  it('Q pays out and E reels in at >= 12 m/s average in real towed flight, with no crash and a soft snatch when Q is released', () => {
+  it('Q pays out at >= 6 m/s average (~9 m/s steady, drag-limited, see the comment) and E reels in at >= 12 m/s in real towed flight, no crash, soft snatch when Q is released', () => {
     const q = winchRate(1, 10, 80)
     const e = winchRate(-1, 80, 10)
     log('Q/E', q.rate, e.rate)
-    expect(q.rate).toBeGreaterThanOrEqual(12)
+    // Q: without the old pay-out assists the glider genuinely has to slow down relative to the boat to let line out. Level flight needs
+    // ~64 % of the 28 m/s tow speed (CL at the autopilot's alpha limit), so ~10 m/s of pay-out is the physical ceiling and the drum
+    // brake holds it at ~9 m/s steady (a ramp from standing gives ~7 m/s average). E has no such limit (power-limited winch).
+    expect(q.rate).toBeGreaterThanOrEqual(6)
     expect(e.rate).toBeGreaterThanOrEqual(12)
     expect(q.ok && e.ok).toBe(true)
     expect(q.minAlt).toBeGreaterThan(3)
     expect(e.minAlt).toBeGreaterThan(3)
     // hold Q for 5 s from L = 10, release: peak tension < 3x the steady tension, no crash
-    const s = towedAt(10, 8)
+    const s = towedAt(10, 8, 6)
     s.game.input.winch = 1
     s.run(5, undefined, () => s.game.state !== 'TOWED')
     expect(s.game.state).toBe('TOWED')
@@ -236,7 +245,7 @@ describe('Control responsiveness', () => {
 
   it('S gives a clear nose-down attitude (<= -15 deg, W >= +10), no crash holding S all the way down at L = 30, release recovers', () => {
     // W reference
-    const w = towedAt(30, 20)
+    const w = towedAt(30, 20, 12)
     w.game.input.pitch = 1
     let wMax = -99
     w.run(2, () => {
@@ -244,7 +253,7 @@ describe('Control responsiveness', () => {
     })
     // S: attitude after 2 s
     // L = 60 (was 30): at 38 m/s the hands-off glider is lower, and the S dive on L = 30 reaches the water flare inside 2 s
-    const s = towedAt(60, 20)
+    const s = towedAt(60, 20, 25)
     s.game.input.pitch = -1
     let sMin = 99
     s.run(2, () => {
@@ -280,7 +289,7 @@ describe('Control responsiveness', () => {
       if (L === 50) expect(r.alt0 - r.alt).toBeGreaterThan(15)
     }
     // release: the glider stops sinking
-    const s = towedAt(50, 10)
+    const s = towedAt(50, 10, 25)
     s.game.input.pitch = -1
     s.run(1.5)
     s.game.input.pitch = 0

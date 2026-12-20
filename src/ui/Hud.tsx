@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { config } from '../game/config'
-import { useHud } from '../game/store'
+import { useGame, useHud } from '../game/store'
 
 const FONT = '"Avenir Next Condensed", "DIN Condensed", "Bahnschrift", "Barlow Condensed", "Segoe UI", system-ui, sans-serif'
 
@@ -146,6 +146,64 @@ function Towline() {
   )
 }
 
+function KeyCap({ k, active, color }: { k: string; active: boolean; color: string }) {
+  return (
+    <div
+      style={{
+        width: 30,
+        height: 30,
+        borderRadius: 7,
+        display: 'grid',
+        placeItems: 'center',
+        fontSize: 16,
+        fontWeight: 700,
+        color: active ? '#06121c' : '#eaf4fb',
+        background: active ? color : 'rgba(255,255,255,.08)',
+        border: `1px solid ${active ? color : 'rgba(160,205,235,.3)'}`,
+        boxShadow: active ? `0 0 14px ${color}` : 'inset 0 -2px 0 rgba(0,0,0,.35)',
+        transform: active ? 'translateY(1px)' : 'none',
+        transition: 'all .08s',
+      }}
+    >
+      {k}
+    </div>
+  )
+}
+
+/** Q / E rope helper while towed: key caps (lit while held), OUT / IN, and a vertical rope-length bar. Fades to subtle after a few uses. */
+function RopeHelper() {
+  const state = useHud((s) => s.gameState)
+  const L = useHud((s) => s.ropeLength)
+  const maxL = useHud((s) => s.ropeMax)
+  const key = useHud((s) => s.winchKey)
+  const uses = useGame((s) => s.winchUses)
+  if (state !== 'TOWED' && state !== 'LAUNCHING') return null
+  const f = Math.max(0, Math.min(1, L / maxL))
+  const out = key > 0
+  const inn = key < 0
+  const subtle = uses >= 4 && key === 0
+  return (
+    <div style={{ ...base, ...panel, top: 186, right: 14, padding: '10px 14px', display: 'flex', gap: 14, alignItems: 'center', opacity: subtle ? 0.45 : 1, transition: 'opacity .6s' }}>
+      <div style={{ display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <KeyCap k="Q" active={out} color="#33d6ff" />
+          <div style={{ ...label, color: out ? '#33d6ff' : '#7fa6c0' }}>{out ? 'Out' : 'Let out rope'}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <KeyCap k="E" active={inn} color="#ffb347" />
+          <div style={{ ...label, color: inn ? '#ffb347' : '#7fa6c0' }}>{inn ? 'In' : 'Reel in'}</div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+        <div style={{ position: 'relative', width: 10, height: 64, borderRadius: 5, background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: `${f * 100}%`, background: out ? '#33d6ff' : inn ? '#ffb347' : '#6bf0a8', transition: 'height .1s linear' }} />
+        </div>
+        <div style={{ fontSize: 11, color: '#7fa6c0' }}>{Math.round(L)} m</div>
+      </div>
+    </div>
+  )
+}
+
 /** Variometer: a centered vertical bar, climb up (green), sink down (orange), +-8 m/s full scale. */
 function Vario({ value }: { value: number }) {
   const f = Math.max(-1, Math.min(1, value / 8))
@@ -173,6 +231,7 @@ function Flight() {
   const vsi = useHud((s) => s.vsi)
   const warn = useHud((s) => s.stallWarn)
   const stalled = useHud((s) => s.stalled)
+  const lowSpeed = useHud((s) => s.lowSpeed)
   if (!flying) return null
   const big: CSSProperties = { fontSize: 26, fontWeight: 600, lineHeight: 1 }
   const unit: CSSProperties = { fontSize: 12, color: '#7fa6c0', fontWeight: 400 }
@@ -212,6 +271,21 @@ function Flight() {
       >
         {stalled ? 'Stall' : warn ? 'Stall warning' : 'Stall'}
       </div>
+      {lowSpeed && (
+        <div
+          style={{
+            ...label,
+            padding: '6px 12px',
+            borderRadius: 999,
+            border: '1px solid rgba(255,179,71,.9)',
+            color: '#ffb347',
+            background: 'rgba(255,179,71,.14)',
+            letterSpacing: '.2em',
+          }}
+        >
+          Low speed: hold ↑
+        </div>
+      )}
     </div>
   )
 }
@@ -248,7 +322,7 @@ export function Hud() {
   const sea = useHud((s) => s.seaState)
   const paused = useHud((s) => s.paused)
   const kmh = useHud((s) => s.speedKmh)
-  const lever = useHud((s) => s.lever)
+  const throttle = useHud((s) => s.throttle)
   const steer = useHud((s) => s.steer)
   const planing = useHud((s) => s.planing)
   const wingFold = useHud((s) => s.wingFold)
@@ -270,8 +344,8 @@ export function Hud() {
         </div>
         <div style={{ display: 'grid', gap: 9 }}>
           <div>
-            <div style={{ ...label, marginBottom: 4 }}>Throttle lever</div>
-            <Bar value={lever} />
+            <div style={{ ...label, marginBottom: 4 }}>Throttle (hold ↑)</div>
+            <Bar value={throttle} />
           </div>
           <div>
             <div style={{ ...label, marginBottom: 4 }}>Steer</div>
@@ -308,9 +382,10 @@ export function Hud() {
       <Banner />
       <Flight />
       <Towline />
+      <RopeHelper />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S pitch · A/D turn · ↑↓ boat throttle · ←→ boat steer · Q/E rope out/in · Space launch/land · C camera · R reset
+        W/S pitch (hands-off holds altitude) · A/D turn · hold ↑ accelerate · ↓ brake · ←→ boat steer · Q/E rope out/in · Space launch/land · C camera · R reset
       </div>
     </>
   )

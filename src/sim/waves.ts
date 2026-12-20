@@ -79,13 +79,28 @@ export function displace(x0: number, z0: number, t: number, out: V3Like): V3Like
 }
 
 const _inv = { x: 0, z: 0 }
+/** diagnostics: invert() evaluations (cache misses) and cache hits since the last reset */
+export const waveStats = { invert: 0, hits: 0 }
+/** one-entry cache: heightAt / waterVelocityAt / normalAt at the same point and time share one inversion */
+let _cx = NaN
+let _cz = NaN
+let _ct = NaN
+let _cs = NaN
+let _ci = 0
+/** stop iterating once the fixed point moves less than this (m) */
+const INVERT_TOL = 2e-4
 
 /** Invert horizontal displacement: find (x0, z0) whose displaced position is (x, z). Writes to _inv. */
 function invert(x: number, z: number, t: number) {
   const s = config.waves.seaState
+  const iters = config.waves.iterations
+  if (x === _cx && z === _cz && t === _ct && s === _cs && iters === _ci) {
+    waveStats.hits++
+    return
+  }
+  waveStats.invert++
   let x0 = x
   let z0 = z
-  const iters = config.waves.iterations
   for (let it = 0; it < iters; it++) {
     let hx = 0
     let hz = 0
@@ -96,11 +111,20 @@ function invert(x: number, z: number, t: number) {
       hx -= w.dx * a * sn
       hz -= w.dz * a * sn
     }
-    x0 = x - hx
-    z0 = z - hz
+    const nx = x - hx
+    const nz = z - hz
+    const moved = Math.abs(nx - x0) + Math.abs(nz - z0)
+    x0 = nx
+    z0 = nz
+    if (moved < INVERT_TOL) break // converged: calm seas need 1-2 passes instead of the full count
   }
   _inv.x = x0
   _inv.z = z0
+  _cx = x
+  _cz = z
+  _ct = t
+  _cs = s
+  _ci = iters
 }
 
 /** Water surface height at world (x, z). */

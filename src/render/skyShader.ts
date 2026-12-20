@@ -35,6 +35,8 @@ uniform float uCloudOpacity;
 uniform float uSunSize;
 uniform float uSunGlow;
 uniform float uHaze;
+uniform float uOctaves;
+uniform float uShadow;
 uniform float uHazeHeight;
 uniform vec2 uWind;
 varying vec3 vDir;
@@ -54,11 +56,12 @@ float fbm(vec2 p) {
   float a = 0.5;
   float s = 0.0;
   for (int i = 0; i < 3; i++) {
+    if (float(i) >= uOctaves) break;
     s += a * vnoise(p);
     p = p * 2.03 + 17.1;
     a *= 0.5;
   }
-  return s / 0.875;
+  return s / (1.0 - pow(0.5, uOctaves));
 }
 
 void main() {
@@ -73,8 +76,11 @@ void main() {
     float n = fbm(p);
     float dens = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + uCloudSoft, n);
     // cheap self shadowing: compare with the density a step toward the sun
-    float n2 = fbm(p + uSunDir.xz * 0.12);
-    float lit = clamp(0.62 + (n - n2) * 3.5, 0.0, 1.0);
+    float lit = 0.72;
+    if (uShadow > 0.5) {
+      float n2 = fbm(p + uSunDir.xz * 0.12);
+      lit = clamp(0.62 + (n - n2) * 3.5, 0.0, 1.0);
+    }
     vec3 cc = mix(uCloudShade, uCloudColor, lit);
     cc += uSunColor * pow(sd, 12.0) * (1.0 - 0.6 * dens) * 0.35; // silver lining near the sun
     float fade = smoothstep(0.0, 0.22, h);
@@ -112,6 +118,8 @@ export function createSkyUniforms() {
     uSunSize: { value: 0.03 },
     uSunGlow: { value: 1 },
     uHaze: { value: 0.4 },
+    uOctaves: { value: 3 },
+    uShadow: { value: 1 },
     uHazeHeight: { value: 0.2 },
     uWind: { value: new Vector2(0.01, 0.004) },
   }
