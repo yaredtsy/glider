@@ -1,5 +1,6 @@
 import { MathUtils, Vector3 } from 'three'
 import { config } from '../game/config'
+import { diveEase } from './gliderKinematics'
 import type { TowBoat } from './towboat'
 
 export type RiderMode = 'onBoard'
@@ -113,7 +114,7 @@ export class RiderState {
   }
 
   /** Current grip points (glider frame) for the blended arm pose. */
-  private updateAttachments() {
+  updateAttachments() {
     const r = config.rider
     const e = this.poseEased
     this.mountPoint.fromArray(r.mountPoint)
@@ -127,6 +128,16 @@ export class RiderState {
       MathUtils.lerp(r.gripStand[1][1], r.gripProne[1][1], e),
       MathUtils.lerp(r.gripStand[1][2], r.gripProne[1][2], e),
     )
+    if (this.dive > 0) {
+      const d = diveEase(this.dive)
+      const t = config.glider.dive.body.gripTuck
+      this.gripLeft.x += (t[0][0] - this.gripLeft.x) * d
+      this.gripLeft.y += (t[0][1] - this.gripLeft.y) * d
+      this.gripLeft.z += (t[0][2] - this.gripLeft.z) * d
+      this.gripRight.x += (t[1][0] - this.gripRight.x) * d
+      this.gripRight.y += (t[1][1] - this.gripRight.y) * d
+      this.gripRight.z += (t[1][2] - this.gripRight.z) * d
+    }
   }
 
   step(dt: number, boat: TowBoat) {

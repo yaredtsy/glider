@@ -33,6 +33,36 @@ of the head spreads the entry over time and cuts the peak load. This is why the 
 
 ## 2. The dive shape (DIVE keyframe)
 
+**Revision 2 (user direction, after the first shots).** The shape is an eagle stoop that covers the
+rider, not a roof above him:
+
+- The wings **bend down and wrap around the body**, like an eagle diving. From the front, the cover
+  is an inverted V (or a trapezoid) over and around the torso, reaching down past the flanks.
+- The **wing leading edges are the water armor**. They run as long straight armored lines from a
+  sharp point ahead of the helmet back along both sides. The water hits the edges first.
+- **Straight jet lines, no curves.** Flat facets with hard edges, like a stealth jet's chines. The
+  feather plates line up so their edges make long straight lines.
+- **Gaps between the parts are fine, even wanted.** It reads as a skeleton: bones and plates with
+  cyan glow showing through the gaps, not a sealed shell.
+- Body (Claude's defaults, the user can change them): the arms tuck back along the sides under the
+  cover, the legs come together, the head stays level, and the cable mount and spine plate drop down
+  under the cover.
+
+- **A mechanical transformation, Transformers style.** The dive change happens in distinct phases
+  (hands lock into the prow, forearms rotate into the wrap, plates rotate flat and slide into place,
+  tail closes and the mount retracts). Each part turns on a visible joint, never passes through
+  another part, and snap-locks at the end of its travel.
+- **A machine that belongs in water, with reasons.** Plates overlap like hull plating or fish
+  scales, so each forward plate lies over the one behind it and no edge faces the flow. The front has
+  sharp edges, the sides are straight chines, and the hull narrows toward a thin stern fin. The cyan
+  gaps read as water channels. Short aft-pointing glow strips can hint at hydrojets without deciding
+  propulsion.
+
+The original revision-1 description below still holds for the parts that work (prow from the top,
+aft-pointing plates, primaries as small dive planes, stern fin), except that the shell no longer
+floats above the head as a flat roof.
+
+
 The wing goes through a pose like the angel DISPLAY (rising up and forward), then wraps forward:
 
 - **Humerus**: rotates up and forward from the shoulder blades, over the shoulders.

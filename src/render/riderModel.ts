@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { tailSpread } from '../sim/gliderKinematics'
+import { diveEase, tailSpread } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { buildEmpennage } from './empennageModel'
 import { buildGlider } from './gliderModel'
@@ -205,9 +205,12 @@ export function buildRider(): RiderRig {
     const a1 = MathUtils.lerp(0.3 + r.kneeFlex * 0.5, 0.1, pe)
     const kb = MathUtils.lerp(2 * (0.3 + r.kneeFlex * 0.5), 0.18, pe)
     const hipStand = L_THIGH * Math.cos(0.3 + r.kneeFlex * 0.5) + L_SHIN * Math.cos(0.3 + r.kneeFlex * 0.5) + FOOT_H
-    const swing = r.lean * c.maxLegSwingDeg * DEG
+    const de = r.dive > 0 ? diveEase(r.dive) : 0
+    const swing = r.lean * c.maxLegSwingDeg * DEG * (1 - de)
+    const legX = MathUtils.lerp(HIP_X, config.glider.dive.body.legX, de)
     const tSpread = tailSpread(r.fold)
     for (const l of legs) {
+      l.hip.position.x = l.s * legX
       l.hip.rotation.set(a1, 0, swing)
       l.knee.rotation.x = -kb
       l.ankle.rotation.x = -pe * 1.1

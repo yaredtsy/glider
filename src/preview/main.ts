@@ -49,6 +49,7 @@ function setState(dive: number) {
   rider.pose = num('pose', 1)
   rider.lean = num('lean', 0)
   rider.dive = dive
+  rider.updateAttachments()
   rig.update(rider)
   rig.root.updateMatrixWorld(true)
 }

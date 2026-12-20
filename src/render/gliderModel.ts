@@ -9,7 +9,7 @@ import {
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { computeWingPose, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
+import { computeWingPose, diveEase, diveRetract, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { mats } from './materials'
 import { FEATHER_DEPTH, featherGeometry, flatPlate, unitStripX, unitStripZ } from './plates'
@@ -28,6 +28,8 @@ interface FeatherRef {
   /** fan angle at dive = 1 */
   dive: number
   bone: number
+  /** plate width multiplier at dive = 1 */
+  ws: number
   u: number
 }
 
@@ -42,6 +44,10 @@ export function buildGlider(): GliderModel {
   const W = config.glider.wing
   const root = new Group()
   root.name = 'glider'
+  /** spine plate, ridge, standoffs and cable mount: flattens into the body under the dive cover */
+  const hull = new Group()
+  root.add(hull)
+  const fillets: { mesh: Mesh; y: number }[] = []
 
   // ---- spine plate with a raised ridge, cyan line, harness standoffs
   const spineOutline: [number, number][] = [
@@ -49,39 +55,39 @@ export function buildGlider(): GliderModel {
   ]
   const spine = new Mesh(flatPlate(spineOutline, 0.02, 0.004), mats.plate)
   spine.position.y = SPINE_Y
-  root.add(spine)
+  hull.add(spine)
   const spineTop = SPINE_Y + 0.01 + 0.004
   const ridgeOutline: [number, number][] = [
     [0.03, 0.5], [0.055, 0.35], [0.055, -0.05], [0.03, -0.2], [-0.03, -0.2], [-0.055, -0.05], [-0.055, 0.35], [-0.03, 0.5],
   ]
   const ridge = new Mesh(flatPlate(ridgeOutline, 0.022, 0.004, 'gun', 1.25), mats.plate)
   ridge.position.y = spineTop + 0.011
-  root.add(ridge)
+  hull.add(ridge)
   const ridgeTop = spineTop + 0.022 + 0.004
   const ridgeLine = new Mesh(new BoxGeometry(0.009, 0.004, 0.66), mats.cyan)
   ridgeLine.position.set(0, ridgeTop + 0.001, -0.15)
-  root.add(ridgeLine)
+  hull.add(ridgeLine)
   const standoff = new BoxGeometry(0.03, 0.07, 0.04)
   for (const sx of [-0.06, 0.06])
     for (const z of [-0.4, 0.02]) {
       const m = new Mesh(standoff, mats.gunmetal)
       m.position.set(sx, SPINE_Y - 0.045, z)
-      root.add(m)
+      hull.add(m)
     }
 
   // ---- top cable mount (red block + ring), ring centre = config.rider.mountPoint
   const mp = config.rider.mountPoint
   const base = new Mesh(new BoxGeometry(0.12, 0.02, 0.14), mats.gunmetal)
   base.position.set(mp[0], ridgeTop + 0.01, mp[2])
-  root.add(base)
+  hull.add(base)
   const blockBottom = ridgeTop + 0.02
   const blockTop = mp[1] - 0.045
   const block = new Mesh(new BoxGeometry(0.07, Math.max(0.02, blockTop - blockBottom), 0.09), mats.red)
   block.position.set(mp[0], (blockBottom + blockTop) / 2, mp[2])
-  root.add(block)
+  hull.add(block)
   const ring = new Mesh(new TorusGeometry(0.035, 0.01, 8, 18), mats.red)
   ring.position.set(mp[0], mp[1], mp[2])
-  root.add(ring)
+  hull.add(ring)
 
   // ---- wings: mechanical bone arm (humerus, forearm, hand) with feather plates
   const boneLen = [W.humerus, W.forearm, W.hand]
@@ -106,6 +112,7 @@ export function buildGlider(): GliderModel {
     const fillet = new Mesh(flatPlate(W.fillet, 0.02, 0.004, 'armor'), mats.armor)
     fillet.position.y = SPINE_Y - 0.012
     side.add(fillet)
+    fillets.push({ mesh: fillet, y: fillet.position.y })
 
     // shoulder bracket from the spine edge to the shoulder joint
     const bracket = new Mesh(new BoxGeometry(0.1, 0.05, 0.14), mats.gunmetal)
@@ -170,6 +177,7 @@ export function buildGlider(): GliderModel {
           open: (st.open0 + (st.open1 - st.open0) * f) * DEG,
           dive: (config.glider.dive.sets[si].dive0 + (config.glider.dive.sets[si].dive1 - config.glider.dive.sets[si].dive0) * f) * DEG,
           bone: st.bone,
+          ws: config.glider.dive.widthScale[si],
           u: featherU(si, i, st.n, sets.length),
         })
         // small energy sliver at the feather root, between roots
@@ -194,7 +202,17 @@ export function buildGlider(): GliderModel {
     const ball = new Mesh(ballGeo, mats.red)
     ball.position.set(s * STICK_ROOT_X, SPINE_Y + 0.01, STICK_ROOT_Z)
     root.add(rod, grip, ball)
-    return { rod, grip, root: ball.position }
+    return { rod, grip, ball, root: ball.position }
+  })
+
+  // hydrojet slits: two short cyan strips at the rear of the cover pointing aft, only while the dive is locked in
+  const jetGeo = new BoxGeometry(0.014, 0.01, 1).translate(0, 0, 0.5)
+  const jets = [-1, 1].map((sx) => {
+    const m = new Mesh(jetGeo, mats.cyan)
+    m.position.set(sx * 0.07, 0.15, 0.04)
+    m.visible = false
+    root.add(m)
+    return m
   })
 
   const pose = makeWingPose()
@@ -212,8 +230,21 @@ export function buildGlider(): GliderModel {
       const f = feathers[i]
       const sp = featherSpread(rider.fold, f.u)
       let a = f.closed + (f.open - f.closed) * sp
-      if (rider.dive > 0) a += (f.dive - a) * featherDiveBlend(rider.dive, f.bone)
+      if (rider.dive > 0) a += (f.dive - a) * featherDiveBlend(rider.dive)
       f.group.rotation.y = a
+      f.group.scale.x = rider.dive > 0 ? 1 + (f.ws - 1) * featherDiveBlend(rider.dive) : 1
+    }
+    const e = rider.dive > 0 ? diveEase(rider.dive) : 0
+    const jk = Math.max(0, (rider.dive - 0.8) / 0.2)
+    for (const j of jets) {
+      j.visible = jk > 0
+      j.scale.z = 0.02 + 0.2 * jk
+    }
+    const flat = 1 - config.glider.dive.body.hullFlatten * (rider.dive > 0 ? diveRetract(rider.dive) : 0)
+    hull.scale.y = flat
+    for (const fl of fillets) {
+      fl.mesh.scale.y = flat
+      fl.mesh.position.y = fl.y * flat
     }
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? rider.gripLeft : rider.gripRight
@@ -226,6 +257,12 @@ export function buildGlider(): GliderModel {
       st.rod.scale.y = len
       st.grip.position.copy(grip)
       st.grip.quaternion.copy(_q.setFromUnitVectors(Y, _d))
+      // the sticks retract into the tucked hands as the dive builds
+      const k = 1 - e
+      st.rod.scale.x = st.rod.scale.z = k
+      st.grip.scale.setScalar(k)
+      st.ball.scale.setScalar(k)
+      st.rod.visible = st.grip.visible = st.ball.visible = k > 0.02
     }
   }
 

@@ -66,7 +66,7 @@ export function buildEmpennage(side: 1 | -1): Empennage {
 
   function update(spread: number, flapRad: number, dive = 0) {
     const c = config.glider.tail
-    const dt = config.glider.dive.tail
+    const dt = config.glider.dive.tailPose
     const b = dive > 0 ? tailDiveBlend(dive) : 0
     for (const p of plates) {
       let roll = (1 - spread) * (Math.PI / 2)
@@ -80,6 +80,7 @@ export function buildEmpennage(side: 1 | -1): Empennage {
       p.outer.rotation.y = roll
       // swing out while rolling so the plate clears the calf in transit
       p.outer.position.x = 0.075 + 0.1 * Math.sin(2 * roll)
+      if (b > 0) p.outer.position.x += (0.075 + dt.plateX - p.outer.position.x) * b
       p.sweep.rotation.z = sweep * DEG
       p.inner.rotation.y = anhedral * DEG
     }
@@ -91,6 +92,7 @@ export function buildEmpennage(side: 1 | -1): Empennage {
       finCant += (dt.finCant * DEG - finCant) * b
     }
     finOuter.rotation.x = finRoll
+    finOuter.position.x = 0.075 + (b > 0 ? dt.plateX * b : 0)
     finInner.rotation.y = finCant
   }
   return { root, update }

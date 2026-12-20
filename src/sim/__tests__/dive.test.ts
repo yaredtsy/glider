@@ -1,4 +1,4 @@
-import { Quaternion } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { config } from '../../game/config'
 import { buildRider } from '../../render/riderModel'
@@ -36,7 +36,7 @@ describe('dive pose', () => {
     }
   })
 
-  it('stagger: at a small dive the hand has not moved but the shoulder has', () => {
+  it("stagger: at a small dive the shoulder has moved but the hand has not", () => {
     const base = computeWingPose(1)
     const p = computeWingPose(1, makeWingPose(), 0.1)
     expect(p.shoulder.angleTo(base.shoulder)).toBeGreaterThan(1e-3)
@@ -50,12 +50,27 @@ describe('dive pose', () => {
       r.fold = fold
       r.pose = 1
       if (dive !== null) r.dive = dive
+      r.updateAttachments()
       rig.update(r)
       const out: number[] = []
-      rig.root.traverse((o) => out.push(...o.position.toArray(), ...o.quaternion.toArray()))
+      rig.root.traverse((o) => out.push(...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray(), o.visible ? 1 : 0))
+      out.push(...r.gripLeft.toArray(), ...r.gripRight.toArray())
       return out
     }
     for (const f of [0, 0.5, 1]) expect(snap(0, f)).toEqual(snap(null, f))
+  })
+
+  it('dive = 1 tucks the hands to the tuck points and phases are ordered', () => {
+    const r = new RiderState()
+    r.pose = 1
+    r.dive = 1
+    r.updateAttachments()
+    const t = config.glider.dive.body.gripTuck
+    expect(r.gripLeft.distanceTo(new Vector3(...t[0]))).toBeLessThan(1e-9)
+    expect(r.gripRight.distanceTo(new Vector3(...t[1]))).toBeLessThan(1e-9)
+    const d = config.glider.dive
+    expect(d.shoulder[0]).toBeLessThan(d.elbow[0])
+    expect(d.elbow[0]).toBeLessThan(d.wrist[0])
   })
 
   it('feather spread is untouched by dive', () => {

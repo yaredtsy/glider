@@ -67,25 +67,35 @@ function jointQuat(joint: JointName, fold: number, delay: number, window: number
     keyQuat(g.keyOpen, joint, _qb)
   }
   out.slerpQuaternions(_qa, _qb, s)
-  if (dive > 0) {
-    const d = config.glider.dive
-    const dd = joint === 'shoulder' ? d.shoulderDelay : joint === 'elbow' ? d.elbowDelay : d.wristDelay
-    out.slerp(keyQuat(g.keyDive, joint, _qb), diveBlend(dive, dd))
-  }
+  if (dive > 0) out.slerp(keyQuat(g.keyDive, joint, _qb), diveBlend(dive, g.dive[joint]))
   return out
 }
 
-/** Eased dive blend 0..1 for a joint (or the feathers riding on it) that waits `delay` of the dive travel. */
-export function diveBlend(dive: number, delay: number): number {
-  const d = config.glider.dive
-  const window = Math.max(1e-3, 1 - Math.max(d.shoulderDelay, d.elbowDelay, d.wristDelay))
-  return smooth((dive - delay) / window)
+/**
+ * Eased 0..1 blend of a dive phase [start, end]: smoothstep with a small snap-lock overshoot just before the end,
+ * settling at exactly 1 (like the fold overshoot). 0 before the phase starts.
+ */
+export function diveBlend(dive: number, phase: readonly [number, number]): number {
+  const t = clamp01((dive - phase[0]) / Math.max(1e-3, phase[1] - phase[0]))
+  if (t <= 0) return 0
+  return smooth(t) + config.glider.dive.overshoot * Math.sin(Math.PI * clamp01((t - 0.75) / 0.25))
 }
 
-/** Dive blend for the feathers of a given bone (0 humerus, 1 forearm, 2 hand): they follow their bone's stagger. */
-export function featherDiveBlend(dive: number, bone: number): number {
-  const d = config.glider.dive
-  return diveBlend(dive, bone === 0 ? d.shoulderDelay : bone === 1 ? d.elbowDelay : d.wristDelay)
+/** Dive blend for the feather plates (fan angle, width): all plates rotate flat in the feathers phase. */
+export function featherDiveBlend(dive: number): number {
+  return diveBlend(dive, config.glider.dive.feathers)
+}
+
+/** Eased 0..1 for the arm / stick / leg tuck. */
+export function diveEase(dive: number): number {
+  const t = config.glider.dive.tuck
+  return smooth(clamp01((dive - t[0]) / (t[1] - t[0])))
+}
+
+/** Eased 0..1 for the mount / spine retract. */
+export function diveRetract(dive: number): number {
+  const r = config.glider.dive.retract
+  return smooth(clamp01((dive - r[0]) / (r[1] - r[0])))
 }
 
 /**
@@ -122,7 +132,7 @@ export function tailSpread(fold: number): number {
 
 /** Tail dive blend 0..1 (the tail follows the hand stagger, the last to move). */
 export function tailDiveBlend(dive: number): number {
-  return diveBlend(dive, config.glider.dive.wristDelay)
+  return diveBlend(dive, config.glider.dive.tail)
 }
 
 /** Root-to-tip order u (0..1) of feather i of n in set `setIndex` (humerus, forearm, hand sets in order). */
