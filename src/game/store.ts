@@ -29,6 +29,9 @@ export interface HudState {
   prompt: string
   /** the autopilot is out of alpha and the glider is still sinking: the tow is too slow */
   lowSpeed: boolean
+  /** boat too slow for the glider to stay up (warn before it sinks) / glider floating after a gentle splashdown */
+  lowTow: boolean
+  splashdown: boolean
   /** held rope keys: +1 Q (out), -1 E (in), 0 none; max rope length (m) */
   winchKey: number
   ropeMax: number
@@ -64,6 +67,8 @@ export const useHud = create<HudState>((set) => ({
   gameState: 'RIDING',
   prompt: '',
   lowSpeed: false,
+  lowTow: false,
+  splashdown: false,
   winchKey: 0,
   ropeMax: 140,
   flying: false,

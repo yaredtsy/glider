@@ -34,6 +34,8 @@ export function HudUpdater() {
         gameState: world.game.state,
         prompt: world.game.prompt,
         lowSpeed: world.tow.glider.active && world.tow.glider.lowSpeed,
+        lowTow: world.game.lowTow,
+        splashdown: world.game.splashdown,
         winchKey: world.tow.winchCmd,
         ropeMax: config.rope.maxLength,
         flying: flight !== null,

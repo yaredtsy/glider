@@ -290,6 +290,36 @@ function Flight() {
   )
 }
 
+/** Flashing low-speed warning (before the glider sinks) and the SPLASHDOWN banner (floating on the water), centre of the screen. */
+function SpeedWarning() {
+  const lowTow = useHud((s) => s.lowTow)
+  const splash = useHud((s) => s.splashdown)
+  const state = useHud((s) => s.gameState)
+  if (state !== 'TOWED' || (!lowTow && !splash)) return null
+  const color = splash ? '#33d6ff' : '#ff5a4a'
+  return (
+    <div style={{ ...base, top: '30%', left: '50%', transform: 'translateX(-50%)', textAlign: 'center', textShadow: '0 2px 12px rgba(0,0,0,.6)' }}>
+      <style>{'@keyframes towlineFlash{0%,100%{opacity:1}50%{opacity:.18}}'}</style>
+      <div
+        style={{
+          fontSize: 44,
+          fontWeight: 800,
+          letterSpacing: '.16em',
+          color,
+          padding: '10px 26px',
+          borderRadius: 14,
+          border: `2px solid ${color}`,
+          background: splash ? 'rgba(20,70,95,.55)' : 'rgba(90,15,10,.55)',
+          animation: splash ? 'none' : 'towlineFlash .55s steps(1) infinite',
+        }}
+      >
+        {splash ? 'SPLASHDOWN' : 'SPEED UP — HOLD ↑'}
+      </div>
+      {splash && <div style={{ ...label, fontSize: 16, color: '#eaf4fb', marginTop: 8, letterSpacing: '.22em' }}>Hold ↑ to take off</div>}
+    </div>
+  )
+}
+
 /** State banner + the context prompt, top centre. */
 function Banner() {
   const state = useHud((s) => s.gameState)
@@ -380,6 +410,7 @@ export function Hud() {
       </div>
 
       <Banner />
+      <SpeedWarning />
       <Flight />
       <Towline />
       <RopeHelper />

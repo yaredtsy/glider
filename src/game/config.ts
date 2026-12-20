@@ -367,7 +367,7 @@ export const config = {
        *  (No airborne rule, and no wingtip rule: a tip that touches just drags.) */
       /** gentle splashdown (floats, can take off again) vs wipeout: crash above this sink speed (m/s), nose-down pitch (deg) and with a wingtip
        *  in the water above this bank (deg) and water speed (m/s). Wet for splashDelay s with wetness over splashWet = SPLASHDOWN */
-      crashBankDeg: 50,
+      crashBankDeg: 60,
       crashWingSpeed: 6,
       splashWet: 0.15,
       splashDelay: 0.25,
