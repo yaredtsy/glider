@@ -51,6 +51,8 @@ export class TowSystem {
   winchCmd = 0
   /** seconds of take-up suppression left after the player last paid out */
   private payHold = 0
+  private reelFree = 0
+  private wheelHold = 0
   /** low-passed rope reaction on the boat (N) */
   readonly reactF = new Vector3()
   private prevWinchCmd = 0
@@ -149,6 +151,7 @@ export class TowSystem {
   /** Mouse wheel: change the target length by `dm` metres (+ = pay out). Locked while docked. */
   nudgeTarget(dm: number) {
     if (this.mode === 'docked') return
+    this.wheelHold = 1
     const c = config.rope
     this.rope.targetLength = Math.min(c.maxLength, Math.max(c.minLength, this.rope.targetLength + dm))
   }
@@ -222,6 +225,7 @@ export class TowSystem {
     const h = dt / S
 
     boat.applyForces(dt, t)
+    if (this.mode !== 'glider') this.rope.softEA = false
 
     if (this.mode === 'docked') {
       this.dockedEnds(_a0, _b0)
@@ -260,6 +264,23 @@ export class TowSystem {
       // payout above lets the line back out to the player's chosen length.
       // not while the player pays out (Q), nor when low or sinking fast (never yank a diving glider out of a crash)
       const g = this.glider
+      // soft line while the glider is wet / floating: the boat pulling away from a glider on the water loads the line gently; the line
+      // stiffens again (over ~0.4 s) once the glider is airborne
+      // (also just before touchdown: low over the water, or the tow too slow to keep the glider up)
+      const wetNow = g.splashed || g.wet > 0.05 || g.altitude < rc.softAlt
+      const eaTarget = wetNow ? rc.EAWet : rc.EA
+      rope.softEA = true
+      const ea0 = rope.EAEff
+      rope.EAEff = Math.exp(Math.log(ea0) + (Math.log(eaTarget) - Math.log(ea0)) * (1 - Math.exp(-dt / 0.1)))
+      if (rope.EAEff > ea0) {
+        // stiffening a stretched line would raise its tension at once (and fling the glider): pay out the elastic extension that
+        // the stiffer line no longer needs, so the tension stays continuous. The drum winds that line back in slowly (reelCap)
+        rope.setLength(rope.L + Math.max(0, Math.max(rope.tensionA, rope.tensionB)) * rope.L * (1 / ea0 - 1 / rope.EAEff))
+      }
+      // the slipped-out line is wound back at returnRate unless the player reels (E / wheel)
+      this.reelFree = this.winchCmd < 0 || this.wheelHold > 0 ? 0.5 : Math.max(0, this.reelFree - dt)
+      this.wheelHold = Math.max(0, this.wheelHold - dt)
+      rope.reelCap = this.reelFree > 0 ? Infinity : rc.returnRate
       if (this.winchCmd !== 0) this.payHold = rc.takeUpHold
       else this.payHold = Math.max(0, this.payHold - dt)
       // constant-tension winch: when the glider closes on the boat (the boat slowed / the glider surged) the drum reels fast enough
@@ -269,7 +290,7 @@ export class TowSystem {
       // the tension it holds: the line is reeled until it carries takeUpTension (stretch = T L / EA), so the line itself slows the glider
       const stretchSet = (rc.takeUpTension * rope.L) / rc.EA
       const closeNow = closing > rc.takeUpCloseSpeed && slack > -stretchSet
-      const takeOk = this.payHold <= 0 && g.altitude > 1 && g.body.vel.y > -rc.takeUpMaxSink
+      const takeOk = this.payHold <= 0 && (g.altitude > 1 || g.splashed || g.wet > 0.05) && g.body.vel.y > -rc.takeUpMaxSink
       if (takeOk && (slack > rc.takeUpStart || closeNow) && rope.L > rc.minLength + 1) {
         const start = closeNow ? -stretchSet : rc.takeUpStart
         const rate = closeNow ? rc.takeUpFastRate : rc.takeUpRate

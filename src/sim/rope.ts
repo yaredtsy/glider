@@ -42,6 +42,13 @@ export class Rope {
   private readonly cp: Float64Array
   private readonly act: Uint8Array
 
+  /** effective axial stiffness (N): config.rope.EA, lowered by the tow system while the glider is wet (a soft start from the water) */
+  EAEff = config.rope.EA
+  /** true while the tow system drives EAEff (glider mode); otherwise config.rope.EA is used directly */
+  softEA = false
+  /** cap on the reel-in speed (m/s); the tow system lowers it while nobody is reeling, so line paid out by the soft-to-stiff change winds back gently */
+  reelCap = Infinity
+
   /** current rope length (m), changes with the winch */
   L = 25
   targetLength = 25
@@ -106,7 +113,10 @@ export class Rope {
   dampTau(): number {
     const c = config.rope
     if (c.dampRatio <= 0) return c.dampTime
-    return Math.min(c.dampMax, c.dampRatio * 2 * Math.sqrt((c.dampMass * this.L) / c.EA))
+    // a soft (wet) line also gets a proportionally lower damping ratio: a stiff damper would turn the soft start back into a snatch
+    const ea = this.softEA ? this.EAEff : c.EA
+    const ratio = c.dampRatio * Math.sqrt(ea / c.EA)
+    return Math.min(c.dampMax, ratio * 2 * Math.sqrt((c.dampMass * this.L) / ea))
   }
 
   /** Change the rope length; rest length per segment and particle mass follow. */
@@ -174,7 +184,7 @@ export class Rope {
     const dir = Math.sign(dL)
     let vTarget = 0
     if (Math.abs(dL) > 1e-4) {
-      const rate = dL > 0 ? c.maxPayRate * this.payScale : Math.min(c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
+      const rate = dL > 0 ? c.maxPayRate * this.payScale : Math.min(this.reelCap, c.maxReelRate, c.winchPower / Math.max(this.winchTension, 100))
       vTarget = dir * Math.min(rate, Math.sqrt(2 * c.winchBrake * Math.abs(dL)))
     }
     const dv = vTarget - this.winchSpeed
@@ -297,7 +307,7 @@ export class Rope {
     //     light 32-link chain feel ~10x softer than EA), the linearised constraint system is solved
     //     exactly per iteration with a tridiagonal (Thomas) solve over each run of active constraints.
     lam.fill(0)
-    const alphaT = rest / c.EA / (h * h)
+    const alphaT = rest / (this.softEA ? this.EAEff : c.EA) / (h * h)
     for (let it = 0; it < c.iterations; it++) this.solveChain(rest, invM, alphaT, this.dampTau() / h)
 
     // --- update velocities (interior)

@@ -87,12 +87,25 @@ export class GameFlow {
       case 'RIDING':
         return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (↑)'
       case 'TOWED':
+        if (this.splashdown) return 'SPLASHDOWN — HOLD ↑ TO TAKE OFF'
+        if (this.lowTow) return 'SPEED UP — HOLD ↑'
         return this.dockAvailable ? 'SPACE — LAND ON BOAT' : ''
       case 'CRASHED':
         return 'WIPEOUT'
       default:
         return ''
     }
+  }
+
+  /** the glider is floating on the water after a gentle splashdown */
+  get splashdown() {
+    return this.state === 'TOWED' && this.tow.glider.splashed
+  }
+
+  /** the tow is too slow for the glider to stay up (below its level-flight speed plus a margin): speed up before it sinks */
+  get lowTow() {
+    const g = this.tow.glider
+    return this.state === 'TOWED' && g.active && !g.splashed && this.boat.speed < g.minTowSpeed * config.game.lowTowMargin
   }
 
   get flying() {
@@ -110,7 +123,10 @@ export class GameFlow {
     // ---- boat hand controls (always)
     // hold-to-accelerate: up over throttleRiseTime while held, back to 0 over throttleFallTime when released
     const thr = clamp(inp.leverDir, -1, 1)
-    const rate = (Math.abs(thr) > Math.abs(this.throttle) && thr * this.throttle >= 0 ? 1 / c.controls.throttleRiseTime : 1 / c.controls.throttleFallTime)
+    // with the glider wet / floating the boat pulls away gently: a quick throttle would yank it across the water
+    const wetGlider = glider.active && !glider.crashed && (glider.splashed || glider.wet > 0.1)
+    const riseTime = wetGlider ? c.controls.throttleRiseWet : c.controls.throttleRiseTime
+    const rate = (Math.abs(thr) > Math.abs(this.throttle) && thr * this.throttle >= 0 ? 1 / riseTime : 1 / c.controls.throttleFallTime)
     this.throttle = approach(this.throttle, thr, rate, dt)
     boat.controls.throttle = this.throttle
     boat.controls.steer = clamp(inp.steer, -1, 1)

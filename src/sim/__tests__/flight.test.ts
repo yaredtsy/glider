@@ -901,11 +901,11 @@ describe('Player path (sea state 1)', () => {
     expect(maxAlt).toBeGreaterThan(3)
   })
 
-  it('a hard dive at 7 m/s vertical still crashes', () => {
+  it('a hard dive at 12 m/s vertical still crashes (7 m/s is now a splashdown)', () => {
     const s = launch()
     s.run(14)
     expect(s.game.state).toBe('TOWED')
-    place(s, 1.2, 27, -7, 0, -25) // at the towed airspeed (the boat tows at ~28 m/s); too low for the autopilot to pull out
+    place(s, 1.2, 27, -12, 0, -25) // at the towed airspeed (the boat tows at ~28 m/s); too low for the autopilot to pull out
     s.run(3, undefined, () => s.game.state === 'CRASHED')
     log('hard dive: state', s.game.state, 'reason', s.g.crashReason)
     expect(s.game.state).toBe('CRASHED')

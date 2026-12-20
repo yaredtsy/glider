@@ -122,6 +122,8 @@ export const config = {
     /** airbrake against overrunning the boat: braking rate (1/s) on the closing speed, active once the glider is nearer than
      *  overrunStart x the rope length behind the boat (along its heading), at full strength by overrunFull x the rope length */
     overrunBrake: 8,
+    /** ... times this while the glider is wet / floating (it drifts on past a slowing boat otherwise: the water drag is small) */
+    overrunWetBoost: 4,
     overrunStart: 1.0,
     overrunFull: 0.6,
     towSwingDamp: 2,
@@ -363,13 +365,26 @@ export const config = {
       /** crash limits */
       /** CRASHED only when the glider really enters the water: vertical impact speed (m/s), nose-down pitch (deg) into the water.
        *  (No airborne rule, and no wingtip rule: a tip that touches just drags.) */
-      crashVy: 5,
+      /** gentle splashdown (floats, can take off again) vs wipeout: crash above this sink speed (m/s), nose-down pitch (deg) and with a wingtip
+       *  in the water above this bank (deg) and water speed (m/s). Wet for splashDelay s with wetness over splashWet = SPLASHDOWN */
+      crashBankDeg: 50,
+      crashWingSpeed: 6,
+      splashWet: 0.15,
+      splashDelay: 0.25,
+      /** wetted trim: restoring torque (N m / rad) toward skimTrimDeg and pitch-rate damping, scaled by how wet the glider is */
+      skimTrimK: 1500,
+      skimTrimDeg: 8,
+      skimTrimDamp: 150,
+      crashVy: 10,
       crashNoseDeg: 25,
       /** fully submerged: centre this far under the surface (m); stopped in the water: speed (m/s) */
       crashSubmerge: 0.5,
-      crashStopSpeed: 1.5,
       /** arcade launch assist: upward force as a fraction of weight while the wings unfold (fades with the fold) */
       launchAssist: 0.8,
+      /** low-speed attitude hold: below slowLevelV0 m/s airspeed a restoring pitch torque (N m / rad) holds the nose level (fades out by V1) */
+      slowLevelK: 500,
+      slowLevelV0: 12,
+      slowLevelV1: 18,
       /** torque authority floor while the wings are still folding (fraction) */
       minAuthority: 0.5,
       /** alpha (fraction of stall) for the HUD stall warning */
@@ -399,6 +414,12 @@ export const config = {
     density: 0.06,
     /** axial stiffness EA (N): a soft tow line, about 10 % stretch at 400 N */
     EA: 160000,
+    /** axial stiffness (N) while the glider is wet / floating */
+    EAWet: 12000,
+    /** ... and below this altitude (m) */
+    softAlt: 1.2,
+    /** reel-in speed (m/s) while the player is not reeling (E / wheel): slipped-out line is wound back at this rate */
+    returnRate: 1.2,
     /** rope diameter (m) for air drag */
     diameter: 0.009,
     airCd: 1.2,
@@ -490,10 +511,14 @@ export const config = {
     /** hold-to-accelerate throttle: seconds from 0 to full while the arrow is held, and from full to 0 after it is released */
     throttleRiseTime: 1.0,
     throttleFallTime: 0.7,
+    /** ... while the glider is wet / floating the throttle comes up over this many seconds (a gentle restart from the water) */
+    throttleRiseWet: 4.0,
   },
   game: {
     /** boat speed (m/s) needed to launch */
     launchSpeed: 11,
+    /** low-tow warning: boat speed below minTowSpeed x this */
+    lowTowMargin: 1.25,
     /** jump impulse: up and backward (m/s) */
     jumpUp: 5.5,
     jumpBack: 1,

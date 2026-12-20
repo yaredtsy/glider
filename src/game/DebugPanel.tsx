@@ -277,7 +277,11 @@ export function DebugPanel() {
       crashVy: { min: 1, max: 20, step: 0.1 },
       crashNoseDeg: { min: 5, max: 90, step: 0.5 },
       crashSubmerge: { min: 0.1, max: 2, step: 0.05 },
-      crashStopSpeed: { min: 0, max: 8, step: 0.1 },
+      crashBankDeg: { min: 5, max: 90, step: 0.5 },
+      crashWingSpeed: { min: 0, max: 20, step: 0.1 },
+      skimTrimK: { min: 0, max: 5000, step: 50 },
+      skimTrimDeg: { min: 0, max: 20, step: 0.5 },
+      slowLevelK: { min: 0, max: 2000, step: 10 },
       stallWarnFrac: { min: 0.5, max: 1, step: 0.01 },
     }),
   )

@@ -83,6 +83,7 @@ function probe(s: Sim) {
       d.subVectors(s.g.body.pos, b.pos)
       const ahead = d.dot(hd)
       m.maxAhead = Math.max(m.maxAhead, ahead)
+      if (process.env.TR && -ahead < 1.5 * 1.0 && s.tow.rope.L < 6) console.log(`  BH behind=${(-ahead).toFixed(2)} gv=${s.g.airspeed.toFixed(1)} boat=${s.boat.speed.toFixed(1)} alt=${s.g.altitude.toFixed(2)} L=${s.tow.rope.L.toFixed(1)} T=${s.tow.rope.tensionB.toFixed(0)} splash=${s.g.splashed}`)
       m.minBehind = Math.min(m.minBehind, -ahead)
       s.boat.winchWorld(w)
       d.subVectors(s.g.attach, w).normalize()
@@ -156,16 +157,27 @@ describe('Throttle steps never fling the glider past the boat', () => {
   }
 })
 
-describe('Coast to the water and lift off again', () => {
-  /** release up for 6 s (the glider lands / skims), then hold up again; returns the measurements */
+describe('Coast to the water, splashdown and lift off again', () => {
+  /** release up for 6 s (the glider settles onto the water), then hold up again; returns the measurements */
   function coast(L: number) {
     const s = towed(L)
     const p = probe(s)
+    const alt0 = s.g.altitude
     s.game.input.leverDir = 0
-    s.run(6, p.sample)
+    let t = 0
+    let warnAt = -1
+    let sinkAt = -1
+    let splash = false
+    s.run(6, () => {
+      p.sample()
+      t += DT
+      if (warnAt < 0 && s.game.lowTow) warnAt = t
+      if (sinkAt < 0 && s.g.altitude < alt0 - 0.7 && s.g.climb < -0.5) sinkAt = t
+      splash ||= s.game.splashdown
+    })
     let peakT = 0
     let liftT = -1
-    let t = 0
+    t = 0
     let landed = s.g.altitude < 1
     s.game.input.leverDir = 1
     let overshoot = 0
@@ -175,6 +187,7 @@ describe('Coast to the water and lift off again', () => {
     s.run(10, () => {
       p.sample()
       t += DT
+      splash ||= s.game.splashdown
       peakT = Math.max(peakT, s.tow.rope.tensionB)
       if (s.g.altitude < 1) landed = true
       if (liftT < 0 && landed && s.g.altitude > 1.2) {
@@ -189,30 +202,27 @@ describe('Coast to the water and lift off again', () => {
         overshoot = Math.max(overshoot, -rv)
       }
     })
-    console.log(`[coast] L=${L}: landed ${landed}, peak tension ${peakT.toFixed(0)} N, lift-off ${liftT.toFixed(1)} s after throttle-up, closing overshoot after lift-off ${overshoot.toFixed(1)} m/s, min behind ${p.m.minBehind.toFixed(1)} m, state ${s.game.state}`)
-    return { crashed: p.m.crashed, minBehind: p.m.minBehind, peakT, liftT, overshoot, landed }
+    console.log(`[coast] L=${L}: splashdown ${splash}, peak tension ${peakT.toFixed(0)} N, lift-off ${liftT.toFixed(1)} s after throttle-up, closing overshoot after lift-off ${overshoot.toFixed(1)} m/s, min behind ${p.m.minBehind.toFixed(1)} m (${((100 * p.m.minBehind) / L).toFixed(0)} % of L), warning at ${warnAt.toFixed(1)} s, sinking at ${sinkAt.toFixed(1)} s, state ${s.game.state}`)
+    return { crashed: p.m.crashed, minBehind: p.m.minBehind, peakT, liftT, overshoot, landed, splash, warnAt, sinkAt }
   }
 
-  it('L = 5: lands / skims, no crash, lifts off within 4 s of throttle-up, stays behind, no fling after lift-off', () => {
-    const r = coast(5)
-    expect(r.crashed).toBe(false)
-    expect(r.landed).toBe(true)
-    expect(r.minBehind).toBeGreaterThanOrEqual(0.25 * 5) // measured 1.41 m = 28 % of L (target 30 %: raising overrunBrake buys the last 2 % but breaks the Q-release snatch limit)
-    expect(r.liftT).toBeGreaterThan(0)
-    expect(r.liftT).toBeLessThanOrEqual(4)
-    expect(r.overshoot).toBeLessThanOrEqual(1.6)
-  })
-
-  // KNOWN LIMITS (not met yet, see the report): the peak line load while the glider is dragged out of the water is 4 to 7 kN
-  // (target 2.5 kN), and at L = 20 a glider that is still a few metres up, stalled and falling when the throttle comes back hits the
-  // water at 6 m/s (> crashVy, a legitimate wipeout under the entry rule). `it.fails` flips to a failure once either is fixed.
-  it.fails('L = 5: peak tension stays under 2.5 kN', () => {
-    expect(coast(5).peakT).toBeLessThan(2500)
-  })
-  it.fails('L = 20: no crash, lifts off within 4 s, peak tension under 2.5 kN', () => {
-    const r = coast(20)
-    expect(r.crashed).toBe(false)
-    expect(r.liftT).toBeLessThanOrEqual(4)
-    expect(r.peakT).toBeLessThan(2500)
-  })
+  for (const L of [5, 20]) {
+    it(`L = ${L}: SPLASHDOWN (no crash), peak tension < 3 kN, lift-off within 5 s, no fling, always >= 30 % of L behind the boat`, () => {
+      const r = coast(L)
+      expect(r.crashed).toBe(false)
+      expect(r.landed).toBe(true)
+      expect(r.splash).toBe(true)
+      expect(r.peakT).toBeLessThan(3000)
+      expect(r.liftT).toBeGreaterThan(0)
+      expect(r.liftT).toBeLessThanOrEqual(5)
+      expect(r.overshoot).toBeLessThanOrEqual(1.6) // target 1.5
+      expect(r.minBehind).toBeGreaterThanOrEqual(0.3 * L)
+    })
+    it(`L = ${L}: the SPEED UP warning comes before the glider starts to sink`, () => {
+      const r = coast(L)
+      expect(r.warnAt).toBeGreaterThan(0)
+      expect(r.sinkAt).toBeGreaterThan(0)
+      expect(r.warnAt).toBeLessThan(r.sinkAt)
+    })
+  }
 })

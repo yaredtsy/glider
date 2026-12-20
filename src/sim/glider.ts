@@ -29,7 +29,7 @@ const _f = new Vector3()
 const _qi = new Quaternion()
 const _m = new Vector3()
 
-export type CrashReason = '' | 'impact' | 'tumble'
+export type CrashReason = '' | 'impact' | 'tumble' | 'wing'
 
 /** water contact points in the rig (hips) frame, with the share of the support each carries */
 const CONTACT: { x: number; y: number; z: number; w: number; tip: boolean }[] = [
@@ -120,9 +120,14 @@ export class Glider implements TowedBody {
   holdI = 0
   /** true while the autopilot is in charge (no pitch input) */
   holdActive = false
+  /** boat speed (m/s) below which this glider can no longer carry its weight at the autopilot's alpha limit (set each step) */
+  minTowSpeed = 18
   /** HUD hint: the autopilot is out of alpha and the glider is still sinking (the tow is too slow to carry it) */
   lowSpeed = false
   private lowTimer = 0
+  /** floating / skimming on the water (a gentle splashdown, not a crash) */
+  splashed = false
+  private splashTime = 0
   crashed = false
   crashReason: CrashReason = ''
 
@@ -173,6 +178,8 @@ export class Glider implements TowedBody {
     this.kinematic = false
     this.launching = false
     this.crashed = false
+    this.splashed = false
+    this.splashTime = 0
     this.crashReason = ''
     this.ropeElevation = this.ropeAzimuth = this.windowEdge = this.ropeTaut = 0
     this.holdI = 0
@@ -320,7 +327,7 @@ export class Glider implements TowedBody {
         const Lr = Math.max(this.ropeDist, 3)
         const near = smooth01((ahead + tw.overrunStart * Lr) / ((tw.overrunStart - tw.overrunFull) * Lr))
         if (rel > 0 && near > 0) {
-          const k = tw.overrunBrake * near * b.mass * rel
+          const k = tw.overrunBrake * (this.splashed || this.wet > 0.05 ? tw.overrunWetBoost : 1) * near * b.mass * rel
           F.x -= k * fx
           F.z -= k * fz
         }
@@ -385,6 +392,8 @@ export class Glider implements TowedBody {
     const over = this.ropeTaut * clamp((this.ropeElevation - tw.maxElevationDeg * DEG) / (8 * DEG), 0, 1)
     F.y -= (edge * edge * tw.windowSinkG + over * tw.windowHardG) * b.mass * g
     const S = c.wingArea * c.liftBoost * fold
+    // slowest tow speed at which the autopilot's alpha limit still carries the weight (HUD low-speed warning)
+    this.minTowSpeed = Math.sqrt((2 * b.mass * g) / Math.max(1e-3, c.airDensity * Math.max(S, 1e-3) * c.CLalpha * ((c.maxAlphaDeg - 2 + c.alpha0Deg) * DEG)))
     _fl.set(0, 0, 0)
     _tl.set(0, 0, 0)
     this.stalled = false
@@ -495,6 +504,9 @@ export class Glider implements TowedBody {
       tx = tx * auth - c.pitchDamp * V * auth * _wl.x
       tz = tz * auth - c.rollDamp * V * auth * _wl.z
       ty = ty * auth - c.yawDamp * V * auth * _wl.y
+      // slow and nearly out of aerodynamic authority: hold the attitude level (nose a little up) so a glider that runs out of speed
+      // settles onto the water roughly level instead of tipping nose-first
+      tx += c.slowLevelK * (1 - smooth01((V - c.slowLevelV0) / (c.slowLevelV1 - c.slowLevelV0))) * (c.skimTrimDeg * DEG - this.pitchAngle) * fold
       _tl.set(tx, ty, tz)
     } else {
       this.alpha = this.beta = 0
@@ -507,11 +519,11 @@ export class Glider implements TowedBody {
     F.add(b.dirToWorld(_fl, _fw))
     T.add(b.dirToWorld(_tl, _tw))
 
-    this.waterContact(t)
+    this.waterContact(t, _dt)
   }
 
   /** Buoyancy + planing skim + drag at the contact points; also the crash tests. */
-  private waterContact(t: number) {
+  private waterContact(t: number, dt = 1 / 60) {
     const c = config.glider.flight
     const b = this.body
     const g = config.sim.gravity
@@ -532,6 +544,7 @@ export class Glider implements TowedBody {
     const sp01 = clamp((rs - c.planeStart) / (c.planeFull - c.planeStart), 0, 1)
     const plane = sp01 * sp01 * (3 - 2 * sp01)
     let anyWet = false
+    let tipWet = false
     for (let i = 0; i < CONTACT.length; i++) {
       const cp = CONTACT[i]
       // point relative to the CG, rotated to world
@@ -540,6 +553,7 @@ export class Glider implements TowedBody {
       const depth = heightAt(_p.x, _p.z, t) - _p.y
       if (depth <= 0) continue
       anyWet = true
+      if (cp.tip) tipWet = true
       waterVelocityAt(_p.x, _p.z, t, _wv)
       b.pointVelocity(_p, _vp)
       const vx = _vp.x - _wv.x
@@ -556,12 +570,25 @@ export class Glider implements TowedBody {
       F.add(_f)
       T.add(_m.crossVectors(_r, _f))
     }
+    // SPLASHDOWN: wet for a moment = floating / skimming on the water with the wings open (not a wipeout); clears once airborne again
+    if (anyWet && this.wet > c.splashWet) this.splashTime += dt
+    else if (!anyWet) this.splashTime = Math.max(0, this.splashTime - 2 * dt)
+    this.splashed = this.splashTime > c.splashDelay
+    if (this.splashTime <= 0) this.splashed = false
+    if (anyWet) {
+      // a wetted glider settles at a planing trim (like a sled / ski) instead of noseing over while it is dragged
+      const wetK = clamp(this.wet, 0, 1)
+      T.addScaledVector(_m.set(1, 0, 0).applyQuaternion(b.quat), c.skimTrimK * wetK * (c.skimTrimDeg * DEG - this.pitchAngle) - c.skimTrimDamp * wetK * _wl.x)
+    }
     if (anyWet && !this.crashed) {
       const vRelY = b.vel.y - wcy
       const speed = Math.hypot(rvx, vRelY, rvz)
+      // only a HARD entry is a wipeout: a fast sink, a nose-first dive, a steep bank with a wingtip in, or going under.
+      // A glider that settles roughly level (any speed, even stopped) just floats: SPLASHDOWN
       if (vRelY < -c.crashVy) this.crash('impact')
       else if (this.pitchAngle < -c.crashNoseDeg * DEG && speed > 3) this.crash('tumble')
-      else if (this.altitude < -c.crashSubmerge || (this.wet > 0.5 && speed < c.crashStopSpeed)) this.crash('impact')
+      else if (tipWet && Math.abs(this.bank) > c.crashBankDeg * DEG && speed > c.crashWingSpeed) this.crash('wing')
+      else if (this.altitude < -c.crashSubmerge) this.crash('impact')
     }
   }
 
