@@ -1,0 +1,89 @@
+# DIVE MODE: plan
+
+Goal: the rider can dive from flight into the water and keep moving under it like a small submarine.
+The wings fold forward into a water-cutting shape. Later the rider breaches back out into flight.
+
+This file is the source of truth for the feature. Each stage below is small, ships on its own, and
+leaves the game playable. A stage is done only when its "done when" line is met and the tests pass.
+
+---
+
+## 1. Why the wing must change shape (the numbers)
+
+Water is about 850 times denser than air (1025 vs 1.2 kg/m^3).
+
+| | air, 25 m/s | water, 8 m/s |
+|---|---|---|
+| dynamic pressure q = 1/2 rho v^2 | 375 Pa | 32.8 kPa (87x) |
+| force on the full open wing (S = 3.6 m^2, CL 0.5) | 675 N (0.7 g) | 59 kN (63 g) |
+
+So the open wing cannot stay open under water. It would make 60 g of lift and tear the rider apart.
+Under water the rider needs about 1/90 of the flying wing area for the same control force.
+
+The two hand sets (primaries) are about 0.04 m^2 each. Both together at 8 m/s and CL 0.3:
+1/2 * 1025 * 64 * 0.08 * 0.3 = 790 N, about 0.85 g. That is the right size for steering.
+**So under water only the wing tips work, as dive planes. Everything else folds into a hull.**
+
+Drag decides how far a dive carries. A prone, streamlined body has a frontal area of about 0.12 m^2
+and Cd of about 0.3. At 8 m/s that is 1.2 kN, a deceleration of about 12 m/s^2. Without thrust or the
+rope pulling, a dive coasts for 1 to 2 seconds. That is a gameplay decision (see section 4).
+
+Water entry: the slam load scales with rho v^2 times the area that hits first. A sharp wedge ahead
+of the head spreads the entry over time and cuts the peak load. This is why the wings make a prow.
+
+## 2. The dive shape (DIVE keyframe)
+
+The wing goes through a pose like the angel DISPLAY (rising up and forward), then wraps forward:
+
+- **Humerus**: rotates up and forward from the shoulder blades, over the shoulders.
+- **Forearm**: runs forward along the outside of the head and upper arms, angled inward.
+- **Hand**: the two hands meet ahead of the helmet and form a pointed V prow (the cutwater).
+- **Feathers**: coverts and secondaries close flat and overlap like scales into a smooth shell
+  over the head, shoulders and upper back. They point aft so the shell has no edges facing the flow.
+- **Primaries**: stay a little open at the prow, as two small swept canard fins. These are the dive
+  planes (section 1). Later they deflect with W/S and A/D.
+- **Tail (empennage)**: legs together, the ankle plates close into a single fish-like stern fin
+  (a vertical fin plus small stern planes).
+
+The silhouette from the side should read as a torpedo: pointed prow, smooth shell, thin stern.
+
+Implementation rule: `dive` is a new 0..1 value, separate from `fold`. The joint rotations are
+`slerp(foldPose(fold), divePose, ease(dive))`, with the same shoulder/elbow/wrist stagger as the fold.
+Feather and tail angles blend the same way. `dive = 0` must give exactly today's poses, so nothing
+that exists now changes.
+
+## 3. Stages
+
+| # | Stage | Touches | Done when |
+|---|---|---|---|
+| 0 | **Preview tool**: `preview.html` renders the rider rig alone at given fold / pose / dive / lean from fixed cameras. `npm run shots` saves PNGs headless | new files only | shots render the current open and packed poses correctly |
+| 1 | **Dive pose (visual only)**: `keyDive` joint keyframe, per-set feather dive angles, tail dive pose, `dive` in `RiderState` + `diveOverride` in the debug panel | gliderKinematics, gliderModel, empennageModel, rider, config, DebugPanel | the user approves the shots; dive = 0 is pixel-identical to before; all old tests pass |
+| 2 | **Transition**: open -> dive -> open animation with stagger and a brief "display" beat; a debug key toggles it while flying | rider, gliderKinematics | the transition looks good from every camera |
+| 3 | **Medium-aware forces**: per contact point, rho comes from depth below `heightAt`; a `diveWingFactor` (like `effectiveWingFactor`) gives the wing area in the dive pose; hull drag and buoyancy for the submerged body | glider (physics layer only) | unit tests: the force numbers in section 1 come out of the sim within 20 % |
+| 4 | **Game logic**: a `SUBMERGED` state, entry and exit rules, controls under water, camera under water | stateMachine, glider, CameraRig | the full loop works: fly -> dive in -> steer under water -> come up |
+| 5 | **Breach**: exit at speed back into flight, wings reopen | stateMachine, rider | breach -> flight without a pop or a crash |
+| 6 | **Water FX**: entry splash, bubble trail, underwater fog and light | render only | looks right |
+
+Stage 3 follows the rule from the mechanics review: new effects are real forces from a visible part
+(the dive planes, the shell, the water). No invisible helper forces on the centre of mass. Helpers go
+in the pilot layer and move control surfaces.
+
+## 4. Open decisions (the user decides before stage 4)
+
+1. **What moves the rider under water?**
+   a. Nothing: momentum only, a short 1-2 s dive (skill: entry speed and angle).
+   b. The rope: the boat keeps towing, the rider flies under water like a paravane. Physical, but
+      at 20 m/s boat speed the drag is about 7 kN, near `maxTension` (8 kN). Boat must slow down.
+   c. Energy thrust from the cyan glow (sci-fi), limited by a meter.
+2. **How does a dive start?** A key (e.g. hold S + Space), or automatically when the glider enters
+   the water steep and fast enough with the wings already in the dive pose.
+3. **Crash rules**: entering with wings open at speed should be a crash (the 60 g number). Entering
+   in the dive pose at a shallow angle is a skip, not a dive?
+4. **Max depth and time**: a soft floor (buoyancy pushes you up) or a hard limit.
+
+## 5. Process
+
+- Branch `dive-mode`. One commit per stage.
+- Every visual stage ends with `npm run shots`, and the PNGs go to the user before moving on.
+- `npm test` and `npx tsc -b` must pass at the end of every stage (known failure at the start of this
+  work: the responsiveness snatch test, peak 4873 N vs limit 4800 N; it is not part of this feature).
