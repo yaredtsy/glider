@@ -117,7 +117,47 @@ that exists now changes.
   fringe rather than flat facets, there is no under facet, the plates hang as a curtain at dive 0.5,
   and the tucked arms show from below.
 
-## 3. Stages
+## Decisions (user, 2026-12-20)
+
+**The tow boat dives too.** When the rider goes under water, the boat goes under with him and keeps
+towing on the rope. Controls:
+
+- Boat speed moves off the arrows to a held modifier key (the user said Ctrl; see the note below).
+- ArrowDown dives the boat. ArrowUp climbs it toward the surface. On the surface, ArrowUp does
+  nothing and only ArrowDown works (it starts a dive). Left/Right still steer.
+
+Note on Ctrl: in a browser, Ctrl+W closes the tab and pages cannot block it, and W is the glider's
+pitch key. So the throttle key is a single binding in `controls.ts`, default **Shift**, and the user
+can switch it to Ctrl.
+
+Claude's assumptions for the questions the user left open:
+
+- **Dive start:** the rider follows the boat. When the boat is under water and the rope pulls the
+  glider toward the surface, the wings fold to the dive pose automatically, timed so the fold is done
+  before contact. A manual key (stage 4) can also fold them early.
+- **Crash rule:** hitting the water at speed with the wings still open is a crash (the 60 g number).
+  A level, slow splashdown still floats, as today.
+- **Depth:** a soft floor. Past `maxDepth` the boat's pilot layer pitches up and the hull's buoyancy
+  pushes back. There is no hard wall.
+
+**How the boat can dive (physics).** The hull displaces about 1.7 m^3, roughly 17 kN of buoyancy
+against 3.4 kN of weight. No plausible dive plane beats 14 kN of extra buoyancy at towing speeds. So
+the boat gets **ballast tanks**, like a submarine: ArrowDown floods them toward neutral buoyancy, and
+small bow/stern dive planes pitch it down. ArrowUp blows the tanks and pitches up. Under water the
+hull drag is about 10 times higher, so with 3 kN of thrust the boat tops out near 6 m/s. That is
+realistic, and at 6 m/s the open wing would still take about 33 kN, so the fold is mandatory.
+
+## 3. Stages (revised after the decisions; supersedes the table below for stages 2 onward)
+
+| # | Stage | Done when |
+|---|---|---|
+| 2 | **Boat dives**: control remap (throttle key, arrows = dive/climb), ballast tanks (flood/blow, tunable rates), dive planes, under-water hull drag and buoyancy, thrust under water, soft depth floor, surfacing. Glider untouched; rider stays on the plate (riding) for this stage | tests: the boat submerges on Down, holds depth, surfaces on Up, Up does nothing on the surface, top speed under water about 6 m/s |
+| 3 | **Rider under water**: medium-aware glider forces (rho by depth per point), dive-pose wing area, the auto-fold rule, the crash rule, rope under water | the full loop in a test: towed flight, boat dives, rider folds and follows, boat surfaces, rider breaches and reopens |
+| 4 | Game states, camera under water, manual fold key, HUD (depth, ballast) | playable |
+| 5 | Polish: the stage 1 visual debts, transition curtain | looks right |
+| 6 | Water FX: bubbles, under-water fog and light, entry splash | looks right |
+
+## 3a. Original stage table (kept for history)
 
 | # | Stage | Touches | Done when |
 |---|---|---|---|
