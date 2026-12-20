@@ -17,6 +17,8 @@ import { RiderGliderRig } from './render/RiderGliderRig'
 import { TowBoatMesh } from './render/TowBoatMesh'
 import { TestKiteMesh } from './render/TestKiteMesh'
 import { WaterFx } from './render/WaterFx'
+import { Underwater } from './render/Underwater'
+import { UnderwaterDebug } from './render/underwaterDebug'
 import { Hud } from './ui/Hud'
 import { SpeedLines } from './ui/SpeedLines'
 import { HudUpdater } from './ui/HudUpdater'
@@ -41,6 +43,7 @@ export default function App() {
         }}
         style={{ position: 'fixed', inset: 0, background: '#000' }}
       >
+        <UnderwaterDebug />
         <SimRunner />
         <QualityManager />
         <Environment />
@@ -54,6 +57,7 @@ export default function App() {
         <TestKiteMesh />
         <WaterFx />
         <CameraRig mode={cameraMode} />
+        <Underwater />
         <HudUpdater />
       </Canvas>
       <SpeedLines />
