@@ -110,6 +110,13 @@ Implementation rule: `dive` is a new 0..1 value, separate from `fold`. The joint
 Feather and tail angles blend the same way. `dive = 0` must give exactly today's poses, so nothing
 that exists now changes.
 
+## Status
+
+- Stage 0 done. Stage 1 APPROVED by the user at commit 330e923 (stage 1e, the front-sketch bracket
+  pose). Known visual debts, to fix later in stage 2 or 6, not blockers: the plates trail as a
+  fringe rather than flat facets, there is no under facet, the plates hang as a curtain at dive 0.5,
+  and the tucked arms show from below.
+
 ## 3. Stages
 
 | # | Stage | Touches | Done when |
