@@ -33,6 +33,12 @@ of the head spreads the entry over time and cuts the peak load. This is why the 
 
 ## 2. The dive shape (DIVE keyframe)
 
+**Revision 5 (stage 5a, current look; supersedes the feather descriptions in the older revisions below).** There are no feathers any
+more. The wing is three rigid flat panels per side hinged on straight chord-wise edges (see `docs/refs/08-wingsuit-jet-ref.jpg`). In the dive
+the panels fold into a faceted shield: the inner panels rise into a roof ridge with the orange leading edges meeting at a prow ahead of the
+helmet, the outer panels are the flank walls, the orange tip fins tuck under the belly leaving a small gap. The tail does not morph. The
+older revisions below remain only as the history of the idea (the "feather" and "plates" there no longer exist in the code).
+
 **Revision 4 (user sketch `docs/refs/07-dive-front-sketch.png`, front view from the head; this is
 the current target).** Seen head-on, each wing is a three-segment bracket around the body, made of
 straight lines:
@@ -209,6 +215,15 @@ that exists now changes.
   26 m/s (17 m high) loads the rope with 14 kN, so that test now eases the throttle to 0.4 first; a boat surfacing on the short 5 m launch line
   (never paid out) peaks above 8 kN; at 26 m/s the boat's depth-margin rule limits the dive angle earlier (about -35 deg), a 55 deg exit
   is no longer reachable (the boat is already at the surface), and the attitude hold test runs 3 s, not 5 s.
+
+- Stage 5a: jet-wingsuit redesign (user: the dive glider "looks circle", the feathers should go, look like `docs/refs/08-wingsuit-jet-ref.jpg`).
+  Render only, no physics change. Each wing is 3 rigid flat panels (inner on the humerus, outer on the forearm, orange tip fin on the
+  hand) with an orange leading edge plus a white stripe, grey trailing-edge flaps and panel lines; a navy faceted backpack with two thruster
+  pylons replaces the spine plate; the rider is a charcoal suit with orange seams, navy helmet, amber visor; the tail is two navy swept delta
+  fins in a V with orange tips plus a central keel, identical in every pose (only the elevon flap moves). Dive pose: a faceted shield (roof
+  ridge, flank walls, tip-fin belly facets, prow ahead of the helmet), every joint a pure hinge about the chord-wise panel edge. Physics
+  inputs untouched: `effectiveWingFactor`, `featherDiveBlend`, `config.glider.wing.sets`, `dive.feathers`, `keyPacked/keyDisplay/keyOpen`.
+  The rigid panels use render-only keyframes (`config.glider.render`, `computeRenderWingPose`).
 
 ## Decisions (user, 2026-12-20)
 
