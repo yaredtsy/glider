@@ -54,6 +54,11 @@ export interface HudState {
   gatePassed: number
   gateTime: number
   gateFinished: boolean
+  /** gates skipped (+penalty on the time) */
+  gateMissed: number
+  /** the next gate: '' (none), 'FLY 14 m', 'BOAT', 'DIVE'; and the distance to it (m) */
+  gateNext: string
+  gateNextDist: number
   /** best time on this map (s, 0 = none) */
   gateBest: number
   set: (p: Partial<Omit<HudState, 'set'>>) => void
@@ -97,6 +102,9 @@ export const useHud = create<HudState>((set) => ({
   gatePassed: 0,
   gateTime: 0,
   gateFinished: false,
+  gateMissed: 0,
+  gateNext: '',
+  gateNextDist: 0,
   gateBest: 0,
   set: (p) => set(p),
 }))

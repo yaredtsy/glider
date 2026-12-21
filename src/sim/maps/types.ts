@@ -77,4 +77,6 @@ export interface MapDef {
   /** open-sea extras: buoys, far landmarks, drifting marker buoys / foam patches, the GLSL sea floor */
   openSea: boolean
   gates: Gate[]
+  /** the polyline the boat follows through the gates, starting at (or just behind) the spawn (tests / autopilot) */
+  route?: { x: number; z: number }[]
 }

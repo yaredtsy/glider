@@ -1,4 +1,5 @@
 import { channelTerrain } from './channel'
+import { Route } from './route'
 import type { Collider, Gate, MapDef } from './types'
 
 /**
@@ -211,25 +212,25 @@ export const AMAZON_MAIN = MAIN
 export const AMAZON_TRIB = TRIB
 export const AMAZON_ISLANDS = ISLANDS
 
-// ---------- gates (ordered along the route: main river, tributary with the fallen trunk, main river again) ----------
+// ---------- gates (down the main river; spacing rules in maps/spacing.ts) ----------
+export const amazonRoute = new Route(MAIN)
+export const AMAZON_SPAWN_S = 300
+/**
+ * Boat start, three fly gates (high branch, low branch, between the emergents) and a dive gate, boat finish. The tributary
+ * and its fallen trunk are a side branch: the trunk (top 1.5 m above the water) blocks the boat, and the 9 m bed leaves no
+ * room to dive under it (the hull keeps 6 m of water under it), so no gate is routed through there.
+ */
 function amazonGates(): Gate[] {
-  const out: Gate[] = []
-  const yawOf = (tx: number, tz: number) => Math.atan2(-tx, -tz)
-  const onMain = (s: number, kind: Gate['kind'], y: number, w: number, h: number) => {
-    const p = pointAt(MAIN, s)
-    out.push({ x: p.x, y, z: p.z, yaw: yawOf(p.tx, p.tz), w, h, kind })
-  }
-  onMain(340, 'boat', 1.5, 70, 5) // start
-  onMain(420, 'fly', 14, 50, 12) // under the high branch of a giant tree
-  const tp = pointAt(TRIB, 120)
-  out.push({ x: tp.x, y: 9, z: tp.z, yaw: yawOf(tp.tx, tp.tz), w: 22, h: 10, kind: 'fly' }) // up the tributary
-  out.push({ x: -260, y: -4.5, z: -405, yaw: 0, w: 16, h: 3, kind: 'dive' }) // under the fallen trunk
-  const tq = pointAt(TRIB, 420)
-  out.push({ x: tq.x, y: 9, z: tq.z, yaw: yawOf(tq.tx, tq.tz), w: 22, h: 10, kind: 'fly' }) // out of the tributary
-  onMain(1050, 'fly', 8, 50, 8) // under the low branch
-  onMain(1350, 'fly', 26, 70, 20) // between the emergent giants
-  onMain(1600, 'boat', 1.5, 60, 5) // finish
-  return out
+  const r = amazonRoute
+  const d = (m: number) => AMAZON_SPAWN_S + m
+  return [
+    r.gate(d(70), 'boat', 1.5, 70, 5), // start
+    r.gate(d(380), 'fly', 14, 50, 12), // under the high branch
+    r.gate(d(650), 'fly', 8, 50, 8), // under the low branch
+    r.gate(d(1110), 'fly', 26, 70, 20), // between the emergent giants
+    r.gate(d(1260), 'dive', -5.5, 40, 5), // under water in the main river
+    r.gate(d(1380), 'boat', 1.5, 60, 5), // finish
+  ]
 }
 
 export const amazon: MapDef = {
@@ -254,4 +255,5 @@ export const amazon: MapDef = {
   palette: { bed: '#6a5a3a', shore: '#a08b5c', land: '#2f5a2a', rock: '#5b5240' },
   openSea: false,
   gates: amazonGates(),
+  route: MAIN,
 }

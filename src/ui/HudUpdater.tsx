@@ -19,9 +19,13 @@ export function HudUpdater() {
       let best = getBest(mapId)
       if (gr.finished && !recorded.current) {
         recorded.current = true
-        best = recordTime(mapId, gr.elapsed)
+        best = recordTime(mapId, gr.total)
       } else if (!gr.finished) recorded.current = false
       const flight = world.tow.glider.active ? world.tow.glider : world.tow.kite.active ? world.tow.kite : null
+      const ng = gr.finished ? undefined : world.map.gates[gr.next]
+      const bp = world.towboat.body.pos
+      const gp = world.tow.glider.active ? world.tow.glider.body.pos : bp
+      const ref = ng && ng.kind === 'fly' ? gp : bp
       useHud.getState().set({
         fps: Math.round(a.frames / a.t),
         simTime: world.time,
@@ -57,7 +61,10 @@ export function HudUpdater() {
         stalled: world.tow.glider.active && world.tow.glider.stalled,
         gateTotal: world.map.gates.length,
         gatePassed: gr.next,
-        gateTime: Math.round(gr.elapsed * 10) / 10,
+        gateTime: Math.round(gr.total * 10) / 10,
+        gateMissed: gr.missed,
+        gateNext: ng ? (ng.kind === 'fly' ? `FLY ${Math.round(ng.y)} m` : ng.kind === 'boat' ? 'BOAT' : 'DIVE') : '',
+        gateNextDist: ng ? Math.round(Math.hypot(ng.x - ref.x, ng.z - ref.z)) : 0,
         gateFinished: gr.finished,
         gateBest: Math.round(best * 10) / 10,
         crashReason: world.game.state === 'CRASHED' ? world.tow.glider.crashReason : '',

@@ -153,3 +153,43 @@ parallel after M1.
   `obstacleFlight.test.ts` (2: towed glider vs a box in its path crashes with `obstacle`, 20 m higher does not).
   Review fixes: fjord bridge is galvanized grey; the map picker is a small vertical stack under the fps line (no overlap with the banner at 640 px); Amazon under-water fog density -35 %.
   Venice step cost: 600 steps at full throttle in the canal 0.05 ms/step, same as sea (the collider grid makes the 1,650 colliders free), so no colliders were removed.
+- **Gate fix pass (challenges doable).** Report: "air gates do not detect". Diagnosis: detection itself was fine (`gateDetect.test.ts` flies the real path:
+  World + GameFlow + input, towed, W + Q, and puts a fly gate on the glider's track: detected, boat does not count, boat gate not passed by the glider).
+  Root cause: the gates were laid out closer than the craft can launch and climb, and `GateRun` was strictly ordered, so a missed first fly gate
+  blocked every later gate (Amazon: fly gate 14 m only 80 m after the start gate; Venice: fly 28 m at z = -75; fjord: dive 80 m after the start, then fly 25 m).
+  Yaw convention checked: every gate points along the route tangent (dot > 0.9) and toward the next gate (> 0.5), `spacing.test.ts`.
+  Changes: (1) `GateRun` is no softlock: passing a later gate with its body counts it and marks the skipped ones missed (`config.gates.missPenalty` 5 s each,
+  `GateRun.total` = elapsed + penalty, leva "Gates"); fly gates get `config.gates.flyMargin` 1.5 m around the rect and also count the rope mount (rider)
+  as well as the CG. (2) HUD: `NEXT: FLY 14 m / BOAT / DIVE  <distance> m` (distance from the glider for fly gates, the boat otherwise), `N missed` in red,
+  the timer and best time use the total. (3) `maps/route.ts` (`Route`: polyline + `at(s)`, `project(x, z)`, `gate(s, ...)` with the yaw from the route),
+  `MapDef.route`, `maps/spacing.ts` (measured numbers + the spacing rule), gates re-placed on all maps.
+  Tests: `measure.test.ts` (measurements, also guards the constants), `spacing.test.ts`, `gateDetect.test.ts`, `autopilot.test.ts` (+ `autopilot.ts`, `flightRig.ts`).
+  **Measured (real physics, calm water, full throttle from a standing start; distances are the boat's, along the route):**
+
+  | what | distance |
+  |---|---|
+  | boat reaches the launch speed (11.5 m/s) | 9 m (about 2 s) |
+  | spawn -> glider TOWED after Space | 30 m |
+  | hands-off (winch paying out) | never climbs: max 2.3 m, the glider only skims; W is needed |
+  | climb with W held + Q: 10 / 20 / 30 m | 121 / 274 / 476 m after the launch (151 / 304 / 506 from the spawn); 5 m: 67, 40 m: 592 |
+  | S held from 25 m: down to 10 m / the water / -5 m | 59 / 107 / 146 m (about 4 m of run per metre of height); deepest about -9 m (soft limit) |
+  | W held from the deepest point: surface / 10 m / 20 m | 33 / 100 / 162 m |
+  | boat dive (Down) from the surface to 5 / 10 / 15 / 20 m | 27 / 33 / 42 / 55 m (the glider is dragged down on the rope to about 1 m) |
+  | boat back to the surface (Up) from 20 m | 41 m |
+  | glider flying again after the boat dive (W + Q): 10 / 15 m | 169 / 201 m |
+
+  **Spacing rule** (`spacing.ts`, x 1.5 safety on every transition): first gate >= 60 m from the spawn; every gap >= 40 m; first fly gate needs launch 30 + climb(h) from the spawn;
+  fly -> fly: climb difference up, 4 m per metre down; dive -> fly: 41 + 45 + climb(h); dive gate: boat dive distance to its depth; boat gate after a dive: 41 m.
+  Extra: the glider trails the boat by about the rope length, so a boat / dive gate right after a fly gate needs 100 m more (the boat reaches it first and the
+  fly gate would count as missed). Short ropes follow bends better: the Venice canal needs a rope of about 60 m (a 120 m line swings 35 m wide at the bridge bend).
+  **New layouts** (distance from the spawn along the route):
+  - venice (6): boat 70, boat under the low bridge 200, fly 12 m 340, fly 7 m under the high bridge 660, dive -5 m 810, boat finish 930.
+    The bell tower gate is dropped (the tower is 70 m off the canal, 75 m from the spawn: no room to launch and climb), the tower stays as scenery.
+  - amazon (6): boat 72, fly 14 m 382, fly 8 m 652, fly 26 m 1112, dive -5.5 m 1262, boat finish 1382.
+    The tributary gates and the trunk dive gate are dropped: the fallen trunk blocks the boat and the 9 m bed leaves no room to dive under it (the hull keeps 6 m of water).
+  - fjord (6): boat 70, boat past the waterfall 251, fly 18 m under the bridge deck 453, fly 20 m through the arch 866, dive -20 m 1066, boat finish 1206.
+    The fjord route (`FJORD_ROUTE`) bends through the arch, which stands 45 m off the channel centre.
+  **Autopilot tests** (`autopilot.ts`, real input path: steers on a look-ahead point of `map.route`, launches at 11.5 m/s, Q to 60 / 100 m, PI altitude on W / S for the next fly gate,
+  roll on A / D to keep the glider on the route line, boat dive with Down for dive gates): all three maps run start to finish, every gate in order, 0 missed, no crash
+  (venice 35 s, amazon 52 s, fjord 46 s). The autopilot needs the roll control: hands-off the glider swings up to 35 m sideways behind the boat.
+  Known: the autopilot passes the dive gates with the boat (the glider skims the surface meanwhile); a human on a long rope in Venice will miss fly gates on the bends (the penalty applies, no softlock).

@@ -1,4 +1,5 @@
 import { channelTerrain } from './channel'
+import { Route } from './route'
 import type { Collider, Gate, MapDef } from './types'
 
 /**
@@ -337,39 +338,28 @@ export const veniceParts: VenicePart[] = parts
 export const veniceTower = { ...TOWER, height: 95 }
 
 // ---------- gates (ordered along the route) ----------
+/** the grand canal from the lagoon; the spawn (0, 0) is 100 m along it */
+export const veniceRoute = new Route(veniceGrandPath)
+export const VENICE_SPAWN_S = 100
+/**
+ * Boat start, the low bridge (boat under it), two fly gates (climb first: the canal gate is where the measured launch + climb fits;
+ * the bell tower is 70 m off the canal inside the first 100 m, too close to the spawn for a fly gate, so it is scenery), a dive
+ * gate below the high bridge, boat finish. Spacing rules: maps/spacing.ts.
+ */
 function veniceGates(): Gate[] {
-  const out: Gate[] = []
-  /** a gate across the grand canal, `s` m along it (the pass direction is the canal flow) */
-  const across = (s: number, kind: Gate['kind'], y: number, w: number, h: number) => {
-    const p = at(grandLine, s)
-    out.push({ x: p.x, y, z: p.z, yaw: Math.atan2(-p.tx, -p.tz), w, h, kind })
-  }
-  const low = veniceBridges[0]
-  const high = veniceBridges[1]
-  const sOf = (b: VeniceBridge) => {
-    let best = 0
-    let bd = Infinity
-    for (let s = 0; s <= grandLine.len; s += 2) {
-      const p = at(grandLine, s)
-      const d = Math.hypot(p.x - b.x, p.z - b.z)
-      if (d < bd) {
-        bd = d
-        best = s
-      }
-    }
-    return best
-  }
-  const sLow = sOf(low)
-  const sHigh = sOf(high)
-  out.push({ x: 0, y: 1.5, z: -30, yaw: 0, w: 16, h: 5, kind: 'boat' }) // lagoon start
-  out.push({ x: TOWER.x + 25, y: 28, z: TOWER.z, yaw: 0, w: 24, h: 24, kind: 'fly' }) // past the bell tower
-  across(sLow, 'boat', 1.5, 16, 4.5) // under the low bridge
-  across(sLow + 16, 'fly', 14, 26, 14) // over the low bridge
-  across((sLow + sHigh) / 2, 'fly', 12, 28, 14) // along the canal
-  across(sHigh, 'fly', 7, 30, 8) // under the high covered bridge
-  across(sHigh + 60, 'boat', 1.5, 20, 5)
-  across(grandLine.len - 40, 'boat', 1.5, 20, 5) // finish
-  return out
+  const r = veniceRoute
+  const sOf = (b: VeniceBridge) => r.project(b.x, b.z)
+  const sLow = sOf(veniceBridges[0])
+  const sHigh = sOf(veniceBridges[1])
+  const d = (m: number) => VENICE_SPAWN_S + m
+  return [
+    r.gate(d(70), 'boat', 1.5, 20, 5), // lagoon start
+    r.gate(sLow, 'boat', 1.5, 16, 4.5), // under the low bridge
+    r.gate(d(340), 'fly', 12, 30, 14), // along the canal
+    r.gate(sHigh, 'fly', 7, 30, 8), // under the high covered bridge
+    r.gate(sHigh + 150, 'dive', -5, 24, 8), // under water in the canal
+    r.gate(sHigh + 270, 'boat', 1.5, 24, 5), // finish
+  ]
 }
 
 export const venice: MapDef = {
@@ -393,4 +383,5 @@ export const venice: MapDef = {
   palette: { bed: '#7a7456', shore: '#b9a98a', land: '#cdbb98', rock: '#9a8a74' },
   openSea: false,
   gates: veniceGates(),
+  route: veniceGrandPath,
 }

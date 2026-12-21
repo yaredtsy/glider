@@ -362,12 +362,16 @@ function GateHud() {
   const time = useHud((s) => s.gateTime)
   const done = useHud((s) => s.gateFinished)
   const best = useHud((s) => s.gateBest)
+  const missed = useHud((s) => s.gateMissed)
+  const next = useHud((s) => s.gateNext)
+  const nextDist = useHud((s) => s.gateNextDist)
   if (total === 0) return null
   return (
     <div style={{ ...base, top: 130, left: '50%', transform: 'translateX(-50%)', textAlign: 'center', textShadow: '0 2px 10px rgba(0,0,0,.55)' }}>
       {done ? (
         <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: '.1em', color: '#ffd26a' }}>
           FINISHED {fmtTime(time)}
+          {missed > 0 && <span style={{ fontSize: 15, fontWeight: 500, color: '#ff8a7a' }}> ({missed} missed, +{missed * config.gates.missPenalty} s)</span>}
           {best > 0 && <span style={{ fontSize: 15, fontWeight: 500, color: '#cfe3f1' }}> (best {fmtTime(best)})</span>}
         </div>
       ) : (
@@ -375,6 +379,12 @@ function GateHud() {
           <span style={{ fontSize: 20, fontWeight: 600, letterSpacing: '.08em', color: '#ffb12e' }}>Gates {passed}/{total}</span>
           <span style={{ fontSize: 20, fontWeight: 600, color: '#ffffff' }}>{fmtTime(time)}</span>
           {best > 0 && <span style={{ fontSize: 12, color: '#9bbbd0' }}>best {fmtTime(best)}</span>}
+          {missed > 0 && <span style={{ fontSize: 14, fontWeight: 600, color: '#ff8a7a' }}>{missed} missed</span>}
+        </div>
+      )}
+      {!done && next && (
+        <div style={{ marginTop: 2, fontSize: 17, fontWeight: 700, letterSpacing: '.1em', color: '#ffe3a1' }}>
+          NEXT: {next} <span style={{ fontSize: 13, fontWeight: 500, color: '#cfe3f1' }}>{nextDist} m</span>
         </div>
       )}
     </div>

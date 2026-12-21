@@ -1,4 +1,5 @@
 import { channelTerrain } from './channel'
+import { Route } from './route'
 import type { Collider, Gate, MapDef } from './types'
 
 /**
@@ -157,17 +158,36 @@ export const BRIDGE_COLLIDERS = bridgeColliders()
 export const ARCH_COLLIDERS = archColliders()
 export const VILLAGE_COLLIDERS = villageColliders()
 
-// ---------- gates (down the fjord, -Z) ----------
+// ---------- gates (down the fjord, -Z; spacing rules in maps/spacing.ts) ----------
+/** the boat route: the channel, bending through the rock arch (which stands 45 m off the centreline) */
+export const FJORD_ROUTE = [
+  { x: 0, z: 700 },
+  { x: 0, z: 100 },
+  { x: 10, z: -150 },
+  { x: -20, z: -350 },
+  { x: -30, z: -560 },
+  { x: 10, z: -700 },
+  { x: 80, z: -790 },
+  { x: ARCH.cx, z: ARCH.z },
+  { x: ARCH.cx + 6, z: -880 },
+  { x: 115, z: -950 },
+  { x: 130, z: -1130 },
+  { x: 70, z: -1290 },
+]
+export const fjordRoute = new Route(FJORD_ROUTE)
+export const FJORD_SPAWN_S = 700
 function fjordGates(): Gate[] {
-  const cx = fjordCentreX
+  const r = fjordRoute
+  const d = (m: number) => FJORD_SPAWN_S + m
+  const sBridge = r.project(BRIDGE.cx, BRIDGE.z)
+  const sArch = r.project(ARCH.cx, ARCH.z)
   return [
-    { x: cx(-40), y: 1.5, z: -40, yaw: 0, w: 40, h: 5, kind: 'boat' }, // village start
-    { x: cx(-120), y: -20, z: -120, yaw: 0, w: 30, h: 12, kind: 'dive' }, // deep water
-    { x: cx(-250) + 25, y: 25, z: WATERFALL.z, yaw: 0, w: 40, h: 30, kind: 'fly' }, // past the waterfall
-    { x: BRIDGE.cx, y: 30, z: BRIDGE.z, yaw: 0, w: 80, h: 36, kind: 'fly' }, // under the suspension bridge deck
-    { x: cx(-600), y: -30, z: -600, yaw: 0, w: 30, h: 16, kind: 'dive' },
-    { x: ARCH.cx, y: 24, z: ARCH.z, yaw: 0, w: 22, h: 28, kind: 'fly' }, // through the rock arch
-    { x: cx(-1200), y: 1.5, z: -1200, yaw: 0, w: 60, h: 5, kind: 'boat' }, // finish
+    r.gate(d(70), 'boat', 1.5, 40, 5), // village start
+    r.gate(r.project(fjordCentreX(WATERFALL.z), WATERFALL.z), 'boat', 1.5, 50, 5), // past the waterfall
+    r.gate(sBridge, 'fly', 18, 80, 20), // under the suspension bridge deck
+    r.gate(sArch, 'fly', 20, 22, 24), // through the rock arch
+    r.gate(sArch + 200, 'dive', -20, 40, 12), // deep water
+    r.gate(sArch + 340, 'boat', 1.5, 60, 5), // finish
   ]
 }
 
@@ -193,4 +213,5 @@ export const fjord: MapDef = {
   palette: { bed: '#3d4a52', shore: '#6f6e66', land: '#e4eaef', rock: '#6b7176' },
   openSea: false,
   gates: fjordGates(),
+  route: FJORD_ROUTE,
 }

@@ -996,6 +996,13 @@ export const config = {
     wingtipRadius: 0.3,
     wingHalfSpan: 1.3,
   },
+  /** gate run (src/sim/gates.ts) */
+  gates: {
+    /** seconds added to the run time for every gate that was skipped (a later gate was passed first) */
+    missPenalty: 5,
+    /** a fly gate also counts when the glider passes within this margin (m) outside its rectangle */
+    flyMargin: 1.5,
+  },
   debug: {
     showLeva: false,
     /** draw the map colliders as wireframes */

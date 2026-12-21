@@ -434,6 +434,12 @@ export function DebugPanel() {
       wingHalfSpan: { min: 0.3, max: 3, step: 0.05 },
     }),
   )
+  useControls('Gates', () =>
+    bind(config.gates, {
+      missPenalty: { min: 0, max: 30, step: 0.5 },
+      flyMargin: { min: 0, max: 6, step: 0.1 },
+    }),
+  )
   useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {}, showColliders: {} }))
 
   return <Leva hidden={!visible} collapsed={false} />

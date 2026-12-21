@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three'
+import { config } from '../game/config'
 import type { Gate } from './maps/types'
 
 /** a segment longer than this in one step is a teleport (reset / dock), not a crossing */
@@ -9,44 +10,57 @@ export interface GateGlider {
   active: boolean
   crashed: boolean
   body: { pos: Vector3 }
+  /** the rope mount on the rider (world space); a fly gate also counts when this point passes through */
+  attach?: Vector3
 }
 
 /**
  * A timed run through the active map's gates (docs/MAPS_PLAN.md 2.6). Pure and allocation-free after construction.
- * Gates are ordered: only `next` can be passed. A pass is the segment prev -> pos of the right body crossing the gate
- * plane in the forward direction (-Z rotated by the gate yaw) inside the w x h rectangle. The timer starts when gate 0
- * is passed and stops when the last one is.
- *  - 'fly'  : the glider body while the glider is active (and not crashed)
+ * A pass is the segment prev -> pos of the right body crossing the gate plane in the forward direction
+ * (-Z rotated by the gate yaw) inside the w x h rectangle. The timer starts at the first gate passed and stops at the last.
+ * Gates are in order, but there is no softlock: passing a LATER gate counts it and marks the skipped gates as missed
+ * (`config.gates.missPenalty` s each on `total`).
+ *  - 'fly'  : the glider CG or its rope mount (rider), the glider active and not crashed; the rect is `flyMargin` m larger
  *  - 'boat' : the towboat body
  *  - 'dive' : the towboat or the glider body, at a point below y = 0
  */
 export class GateRun {
-  /** index of the next gate to pass (= number passed) */
+  /** index of the next gate to pass (= passed + missed) */
   next = 0
-  /** running: gate 0 passed and the last one not yet */
+  /** gates skipped */
+  missed = 0
+  /** running: the first gate passed and the last one not yet */
   running = false
   finished = false
-  /** seconds since gate 0 was passed (frozen at the finish) */
+  /** seconds since the first gate was passed (frozen at the finish) */
   elapsed = 0
-  private px = [0, 0] // previous positions: boat, glider
-  private py = [0, 0]
-  private pz = [0, 0]
-  private has = [false, false]
+  /** previous positions: boat, glider CG, glider rope mount */
+  private px = [0, 0, 0]
+  private py = [0, 0, 0]
+  private pz = [0, 0, 0]
+  private has = [false, false, false]
+
+  /** run time with the miss penalty */
+  get total() {
+    return this.elapsed + this.missed * config.gates.missPenalty
+  }
 
   reset() {
     this.next = 0
+    this.missed = 0
     this.running = false
     this.finished = false
     this.elapsed = 0
-    this.has[0] = this.has[1] = false
+    this.has[0] = this.has[1] = this.has[2] = false
   }
 
   step(dt: number, gates: Gate[], boatPos: Vector3, glider: GateGlider) {
     if (this.running) this.elapsed += dt
     const gliderOn = glider.active && !glider.crashed
-    // body 0 = boat, body 1 = glider; `has` says the previous position is valid (a body that was inactive is re-seeded)
+    // 0 = boat, 1 = glider CG, 2 = glider rope mount; `has` says the previous position is valid (a body that was inactive is re-seeded)
     this.advance(0, boatPos, true, gates)
     this.advance(1, glider.body.pos, gliderOn, gates)
+    if (glider.attach) this.advance(2, glider.attach, gliderOn, gates)
   }
 
   private advance(i: number, pos: Vector3, on: boolean, gates: Gate[]) {
@@ -54,18 +68,22 @@ export class GateRun {
       this.has[i] = false
       return
     }
-    if (this.has[i] && !this.finished && this.next < gates.length) {
-      const g = gates[this.next]
-      const ok = g.kind === 'boat' ? i === 0 : g.kind === 'fly' ? i === 1 : true
-      if (ok && this.crosses(g, this.px[i], this.py[i], this.pz[i], pos.x, pos.y, pos.z)) {
-        this.next++
-        if (this.next === 1) {
-          this.running = true
-          this.elapsed = 0
-        }
-        if (this.next >= gates.length) {
-          this.finished = true
-          this.running = false
+    if (this.has[i] && !this.finished) {
+      for (let j = this.next; j < gates.length; j++) {
+        const g = gates[j]
+        const ok = g.kind === 'boat' ? i === 0 : g.kind === 'fly' ? i !== 0 : true
+        if (ok && this.crosses(g, this.px[i], this.py[i], this.pz[i], pos.x, pos.y, pos.z)) {
+          this.missed += j - this.next
+          this.next = j + 1
+          if (!this.running) {
+            this.running = true
+            this.elapsed = 0
+          }
+          if (this.next >= gates.length) {
+            this.finished = true
+            this.running = false
+          }
+          break
         }
       }
     }
@@ -90,7 +108,8 @@ export class GateRun {
     const qy = ay + (by - ay) * t
     const qz = az + dz * t - g.z
     const u = qx * c - qz * s
-    if (Math.abs(u) > g.w / 2 || Math.abs(qy - g.y) > g.h / 2) return false
+    const m = g.kind === 'fly' ? config.gates.flyMargin : 0
+    if (Math.abs(u) > g.w / 2 + m || Math.abs(qy - g.y) > g.h / 2 + m) return false
     return g.kind !== 'dive' || qy < 0
   }
 }
