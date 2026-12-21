@@ -126,4 +126,13 @@ parallel after M1.
 
 ## 4. Status
 
-- (none yet)
+- **M0 done** (map framework). `src/sim/maps/{types,channel,index,sea,venice,amazon,fjord}.ts`; `MAPS`, `MAP_IDS`, `getMap`, `isMapId`.
+  `world.map`, `world.setMap(id)` / `world.setMapDef(def)` (swaps ground via `seabed.setActiveGround`, buoys / landmarks only on `openSea`,
+  env via `src/game/mapEnv.ts applyMapEnv`, then `reset()` at `map.spawn`). `seabedHeightAt` = active map ground (`seaFloorHeight` is the sea's).
+  `src/game/maps.ts`: `switchMap(id)`, `cycleMap()`, `initMapFromUrl()` (`?map=`; called in main.tsx); store `useGame.mapId`; HUD picker top-left; `M` key.
+  Render: `src/render/maps/{MapScenery,Terrain,colliderMeshes,<Id>Scenery}.tsx`; App remounts the scene with `key={mapId}` (SimRunner stays).
+  Non-sea maps hide the GLSL sea floor + its scatter (Underwater.tsx) and the marker buoys / foam (Drifters.tsx; birds stay).
+  Shots: `app=1&map=<id>&cam=x,y,z,lx,ly,lz` (new `CamOverride`), `hud=1` shows the HUD.
+  Deviations: `MapDef` also has `bounds` (terrain mesh + collider grid area), `terrainStep`, `palette` (terrain colours); `env.underwaterFog` maps onto `uwConfig`.
+  The terrain stops at `bounds`: beyond it the ocean plane shows (stubs; real maps should extend past the fog distance). The pilot soft floor
+  (`seabed.clearance` 6 m) still applies, so the boat cannot dive in a shallow canal.

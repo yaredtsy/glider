@@ -12,8 +12,8 @@ export const seabed = {
   clearance: 6,
 }
 
-/** World y of the sea bed under (x, z). Range about -(depth + relief) .. -(depth - relief). */
-export function seabedHeightAt(x: number, z: number): number {
+/** World y of the open-sea bed under (x, z). Range about -(depth + relief) .. -(depth - relief). This is the `sea` map's ground. */
+export function seaFloorHeight(x: number, z: number): number {
   const r = seabed.relief
   // long ridges + crossing dunes + small ripples (incommensurate wavelengths so it never visibly repeats)
   const h =
@@ -22,4 +22,15 @@ export function seabedHeightAt(x: number, z: number): number {
     0.15 * Math.sin((x * -0.7 + z * 0.7) * 0.061 + 0.7) +
     0.05 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 2)
   return -seabed.depth + r * h
+}
+
+/** Ground of the ACTIVE map (set by `world.setMap`; defaults to the open sea). Kept as a pointer so this module imports nothing. */
+let activeGround: (x: number, z: number) => number = seaFloorHeight
+export function setActiveGround(fn: (x: number, z: number) => number) {
+  activeGround = fn
+}
+
+/** World y of the ground / bed of the active map under (x, z): the boat's soft floor, the camera and the under-water scenery use it. */
+export function seabedHeightAt(x: number, z: number): number {
+  return activeGround(x, z)
 }

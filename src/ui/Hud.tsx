@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
 import { config } from '../game/config'
+import { switchMap } from '../game/maps'
 import { useGame, useHud } from '../game/store'
+import { MAP_IDS, MAPS } from '../sim/maps'
 
 const FONT = '"Avenir Next Condensed", "DIN Condensed", "Bahnschrift", "Barlow Condensed", "Segoe UI", system-ui, sans-serif'
 
@@ -320,6 +322,36 @@ function SpeedWarning() {
   )
 }
 
+/** Map picker, top left under the FPS line (the M key cycles). Changing the map resets the run. */
+function MapPicker() {
+  const mapId = useGame((s) => s.mapId)
+  return (
+    <div style={{ ...base, top: 32, left: 14, display: 'flex', gap: 6, alignItems: 'center', pointerEvents: 'auto' }}>
+      {MAP_IDS.map((id) => (
+        <button
+          key={id}
+          title={MAPS[id].name}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => switchMap(id)}
+          style={{
+            ...label,
+            fontFamily: FONT,
+            cursor: 'pointer',
+            padding: '4px 10px',
+            borderRadius: 999,
+            border: `1px solid ${id === mapId ? 'rgba(51,214,255,.8)' : 'rgba(255,255,255,.16)'}`,
+            color: id === mapId ? '#33d6ff' : '#9bbbd0',
+            background: id === mapId ? 'rgba(51,214,255,.14)' : 'rgba(8,15,24,.55)',
+          }}
+        >
+          {id}
+        </button>
+      ))}
+      <span style={{ ...label, fontSize: 10, opacity: 0.6 }}>M</span>
+    </div>
+  )
+}
+
 /** State banner + the context prompt, top centre. */
 function Banner() {
   const state = useHud((s) => s.gameState)
@@ -361,6 +393,7 @@ export function Hud() {
   const wings = wingFold < 0.02 ? 'PACKED' : wingFold > 0.98 ? 'OPEN' : `${Math.round(wingFold * 100)}%`
   return (
     <>
+      <MapPicker />
       <div style={{ ...base, top: 10, left: 14, fontSize: 12, letterSpacing: '.06em', color: '#cfe3f1', opacity: 0.75, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
         {fps} FPS · T {t.toFixed(1)} S · SEA {sea.toFixed(2)}
         {paused ? ' · PAUSED' : ''}
@@ -425,7 +458,7 @@ export function Hud() {
       <RopeHelper />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S pitch (hands-off holds altitude) · A/D turn · hold Shift accelerate · X brake · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · R reset
+        W/S pitch (hands-off holds altitude) · A/D turn · hold Shift accelerate · X brake · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · M map · R reset
       </div>
     </>
   )

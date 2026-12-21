@@ -352,8 +352,10 @@ export function Underwater() {
 
     // ---- the sea floor, its scenery and the motes: only while the camera is under water
     const under = uwState.under
-    floor.mesh.visible = under
-    scenery.group.visible = under
+    // the GLSL sea floor and its rocks / kelp / coral only know the open sea; other maps draw their own ground (Terrain.tsx)
+    const open = world.map.openSea
+    floor.mesh.visible = under && open
+    scenery.group.visible = under && open
     motes.visible = under
     if (!under) return
     const sp = floor.spacing
@@ -363,7 +365,7 @@ export function Underwater() {
     getSunDirection(fu.uSunDir.value as Vector3)
     const cx = Math.floor(cp.x / scenery.cell)
     const cz = Math.floor(cp.z / scenery.cell)
-    if (cx !== scenery.cx || cz !== scenery.cz) fillScenery(scenery, cx, cz)
+    if (open && (cx !== scenery.cx || cz !== scenery.cz)) fillScenery(scenery, cx, cz)
     const mu = (motes.material as ShaderMaterial).uniforms
     ;(mu.uCam.value as Vector3).copy(cp)
     mu.uTime.value = t

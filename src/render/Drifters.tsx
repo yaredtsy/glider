@@ -220,11 +220,13 @@ export function Drifters() {
     const fx = camera.position.x
     const fz = camera.position.z
     const sea = config.waves.seaState
+    // marker buoys and foam patches are open-sea only (the water of a channel map is calm and walled in)
+    const open = world.map.openSea
 
 
     // ---- marker buoys (bob on the waves)
     {
-      const n = Math.min(MAX_BUOYS, Math.max(0, Math.floor(c.markerBuoys * dq)))
+      const n = Math.min(MAX_BUOYS, Math.max(0, Math.floor(c.markerBuoys * dq) * (open ? 1 : 0)))
       const W = Math.max(120, c.range * 0.78)
       const A = bm.instanceMatrix.array as Float32Array
       for (let i = 0; i < n; i++) {
@@ -244,7 +246,7 @@ export function Drifters() {
 
     // ---- foam patches (flat, on the surface)
     {
-      const n = Math.min(MAX_FOAM, Math.max(0, Math.floor(c.foamPatches * dq)))
+      const n = Math.min(MAX_FOAM, Math.max(0, Math.floor(c.foamPatches * dq) * (open ? 1 : 0)))
       const W = Math.max(100, c.range * 0.62)
       const A = fm.instanceMatrix.array as Float32Array
       for (let i = 0; i < n; i++) {

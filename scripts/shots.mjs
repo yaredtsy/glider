@@ -1,5 +1,6 @@
 // Headless screenshots of preview.html. Usage: npm run shots -- [name:query ...]
 // e.g. npm run shots -- mine:sheet=views\&fold=1\&dive=1   (default set when no args)
+// Game shots: name:app=1&map=<sea|venice|amazon|fjord>&wait=8000[&hud=1][&cam=x,y,z,lx,ly,lz (camera position, look-at)][&w=640&h=400]
 import { createServer } from 'vite'
 import puppeteer from 'puppeteer-core'
 import { mkdirSync } from 'node:fs'

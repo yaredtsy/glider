@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { MapId } from '../sim/maps'
 
 export type CameraMode = 'glider' | 'chase' | 'tow' | 'inspect' | 'debug'
 
@@ -88,7 +89,16 @@ export const useHud = create<HudState>((set) => ({
 const CYCLE: CameraMode[] = ['glider', 'chase', 'tow', 'inspect', 'debug']
 
 /** Low-frequency game UI state (changes on key presses). */
-export const useGame = create<{ cameraMode: CameraMode; cycleCamera: () => void; setCamera: (m: CameraMode) => void; winchUses: number; noteWinchUse: () => void }>((set) => ({
+export const useGame = create<{
+  cameraMode: CameraMode
+  cycleCamera: () => void
+  setCamera: (m: CameraMode) => void
+  winchUses: number
+  noteWinchUse: () => void
+  /** the active map (mirrors `world.map.id`; change it with `switchMap` in game/maps.ts) */
+  mapId: MapId
+}>((set) => ({
+  mapId: 'sea',
   cameraMode: 'chase',
   /** how many times the player has pressed Q / E (the rope helper fades after a few) */
   winchUses: 0,

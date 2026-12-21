@@ -7,6 +7,10 @@ import { RiderState } from './rider'
 import { TowBoat } from './towboat'
 import { TowSystem } from './tow'
 import { heightAt } from './waves'
+import { applyMapEnv } from '../game/mapEnv'
+import { getMap, MAPS } from './maps'
+import type { MapDef, MapId } from './maps'
+import { setActiveGround } from './seabed'
 
 export interface Buoy {
   body: RigidBody
@@ -65,6 +69,11 @@ export class World {
   buoys: Buoy[] = []
   /** Static scenery for orientation (no physics). */
   landmarks: Landmark[] = []
+  /** the active map (ground, spawn, colliders, env); `setMap` swaps it */
+  map: MapDef = MAPS.sea
+  /** open-sea extras, kept so switching back to an `openSea` map restores them */
+  private seaBuoys: Buoy[] = []
+  private seaLandmarks: Landmark[] = []
 
   constructor() {
     const rnd = mulberry32(2024)
@@ -96,12 +105,32 @@ export class World {
         seed: rnd(),
       })
     }
+    this.seaBuoys = this.buoys
+    this.seaLandmarks = this.landmarks
+    this.reset()
+  }
+
+  /** Switch to a map: ground, colliders, env, open-sea extras; then reset the run. */
+  setMap(id: MapId) {
+    this.setMapDef(getMap(id))
+  }
+
+  setMapDef(def: MapDef) {
+    this.map = def
+    setActiveGround(def.groundHeightAt)
+    this.buoys = def.openSea ? this.seaBuoys : []
+    this.landmarks = def.openSea ? this.seaLandmarks : []
+    applyMapEnv(def)
     this.reset()
   }
 
   reset() {
     this.time = 0
-    this.towboat.reset()
+    const sp = this.map.spawn
+    // the boat rests on the water at the spawn, heading `yaw` (yaw 0 = the old default pose: identity quaternion)
+    _pos.set(sp.x, heightAt(sp.x, sp.z, 0) - config.towboat.bottomY - config.buoyancy.draft, sp.z)
+    if (sp.yaw !== 0) this.towboat.reset(_pos, _quat.setFromAxisAngle(AXIS_Y, sp.yaw))
+    else this.towboat.reset(_pos)
     this.rider.reset()
     this.tow.reset()
     this.game.reset()
