@@ -46,6 +46,7 @@ export function HudUpdater() {
         vsi: flight ? Math.round((flight === world.tow.glider ? world.tow.glider.climb : world.tow.kite.vel.y) * 10) / 10 : 0,
         stallWarn: world.tow.glider.active && world.tow.glider.stallWarn,
         stalled: world.tow.glider.active && world.tow.glider.stalled,
+        crashReason: world.game.state === 'CRASHED' ? world.tow.glider.crashReason : '',
       })
       a.t = 0
       a.frames = 0

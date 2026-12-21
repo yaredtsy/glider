@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import {
   BoxGeometry,
   BufferGeometry,
@@ -7,10 +8,13 @@ import {
   Group,
   Material,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
   Vector3,
 } from 'three'
+import { config } from '../../game/config'
+import { world } from '../../sim/world'
 import type { Collider } from '../../sim/maps/types'
 
 const UP = new Vector3(0, 1, 0)
@@ -64,4 +68,32 @@ export function ColliderMeshes({ colliders, color = '#b9a58a', roughness = 0.9 }
     [group],
   )
   return <primitive object={group} />
+}
+
+/** Debug overlay (leva Debug > showColliders): the active map's colliders as wireframes. */
+export function ColliderWireframes() {
+  const ref = useRef<Group>(null)
+  const group = useMemo(() => {
+    const g = new Group()
+    const mat = new MeshBasicMaterial({ color: '#ff3df2', wireframe: true, depthTest: false, transparent: true, fog: false })
+    for (const c of world.map.colliders) {
+      const m = colliderMesh(c, mat)
+      m.renderOrder = 999
+      g.add(m)
+    }
+    g.userData.mat = mat
+    g.visible = false
+    return g
+  }, [])
+  useEffect(
+    () => () => {
+      group.children.forEach((o) => (o as Mesh).geometry.dispose())
+      ;(group.userData.mat as Material).dispose()
+    },
+    [group],
+  )
+  useFrame(() => {
+    if (ref.current) ref.current.visible = config.debug.showColliders
+  })
+  return <primitive ref={ref} object={group} />
 }

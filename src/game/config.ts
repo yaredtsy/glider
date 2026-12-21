@@ -979,8 +979,27 @@ export const config = {
     shakeTension: 0.25,
     shakeChop: 0.6,
   },
+  /** static-obstacle collision (src/sim/collide.ts) */
+  collision: {
+    /** boat: bounce (0 = dead stop) and tangential friction on a hit */
+    restitution: 0.2,
+    friction: 0.3,
+    /** share (0..1) of the contact-point torque a boat hit applies (0 = a pure linear bump, 1 = full rigid-body response) */
+    spin: 0.15,
+    /** boat hull sample sphere radius (m) */
+    boatRadius: 0.25,
+    /** a hull point on ground above this height (m, a little under the waterline) is on land: the bank is a wall */
+    landLevel: -0.3,
+    /** rider body sphere (m) */
+    riderRadius: 0.5,
+    /** wingtip spheres (m), the half span at full fold (m); the tips pull in as the wings fold / dive */
+    wingtipRadius: 0.3,
+    wingHalfSpan: 1.3,
+  },
   debug: {
     showLeva: false,
+    /** draw the map colliders as wireframes */
+    showColliders: false,
     paused: false,
     /** G/H fold + pose preview toggles and K test kite (off in normal play) */
     devKeys: false,

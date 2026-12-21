@@ -136,3 +136,10 @@ parallel after M1.
   Deviations: `MapDef` also has `bounds` (terrain mesh + collider grid area), `terrainStep`, `palette` (terrain colours); `env.underwaterFog` maps onto `uwConfig`.
   The terrain stops at `bounds`: beyond it the ocean plane shows (stubs; real maps should extend past the fog distance). The pilot soft floor
   (`seabed.clearance` 6 m) still applies, so the boat cannot dive in a shallow canal.
+- **M1 done** (collision). `src/sim/collide.ts`: `Collision.sphere(p, r, out)` (terrain height field + colliders, uniform XZ grid `ColliderGrid`),
+  `collideBoat(col, boat)` (10 hull points, push-out + impulse, called from `world.step` after `tow.step`), `collideGlider(col, glider)` (rider sphere
+  + 2 wingtips -> `glider.hitObstacle()`, crash reason `'obstacle'`; HUD shows "Hit an obstacle"). Banks above `collision.landLevel` are walls
+  (horizontal normal). Tunables in `config.collision` (restitution, friction, spin, radii, wingHalfSpan) + leva "Collision"; `debug.showColliders`
+  draws wireframes (`shots` param `colliders=1`). Tests: `src/sim/__tests__/collide.test.ts` (13).
+  Deviations: the boat takes only `spin` (0.15) of the contact torque (full rigid-body response spun the boat 180 deg in a head-on corner hit);
+  the glider tests move the glider kinematically through `collideGlider` (plus one world-step test), not a real tow flight; the rope is not collided.

@@ -422,7 +422,19 @@ export function DebugPanel() {
       hazeHeight: { min: 0.02, max: 0.6, step: 0.01 },
     }),
   )
-  useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {} }))
+  useControls('Collision', () =>
+    bind(config.collision, {
+      restitution: { min: 0, max: 1, step: 0.01 },
+      friction: { min: 0, max: 1, step: 0.01 },
+      spin: { min: 0, max: 1, step: 0.01 },
+      boatRadius: { min: 0.05, max: 1, step: 0.01 },
+      landLevel: { min: -1.5, max: 0.5, step: 0.01 },
+      riderRadius: { min: 0.1, max: 1.5, step: 0.01 },
+      wingtipRadius: { min: 0.05, max: 1, step: 0.01 },
+      wingHalfSpan: { min: 0.3, max: 3, step: 0.05 },
+    }),
+  )
+  useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {}, showColliders: {} }))
 
   return <Leva hidden={!visible} collapsed={false} />
 }

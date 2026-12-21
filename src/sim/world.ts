@@ -7,6 +7,7 @@ import { RiderState } from './rider'
 import { TowBoat } from './towboat'
 import { TowSystem } from './tow'
 import { heightAt } from './waves'
+import { Collision, collideBoat, collideGlider } from './collide'
 import { applyMapEnv } from '../game/mapEnv'
 import { getMap, MAPS } from './maps'
 import type { MapDef, MapId } from './maps'
@@ -71,6 +72,7 @@ export class World {
   landmarks: Landmark[] = []
   /** the active map (ground, spawn, colliders, env); `setMap` swaps it */
   map: MapDef = MAPS.sea
+  readonly collision = new Collision()
   /** open-sea extras, kept so switching back to an `openSea` map restores them */
   private seaBuoys: Buoy[] = []
   private seaLandmarks: Landmark[] = []
@@ -107,6 +109,7 @@ export class World {
     }
     this.seaBuoys = this.buoys
     this.seaLandmarks = this.landmarks
+    this.collision.setMap(this.map)
     this.reset()
   }
 
@@ -118,6 +121,7 @@ export class World {
   setMapDef(def: MapDef) {
     this.map = def
     setActiveGround(def.groundHeightAt)
+    this.collision.setMap(def)
     this.buoys = def.openSea ? this.seaBuoys : []
     this.landmarks = def.openSea ? this.seaLandmarks : []
     applyMapEnv(def)
@@ -147,6 +151,8 @@ export class World {
     const g = config.sim.gravity
     this.game.step(dt, this.time)
     this.tow.step(dt, this.time)
+    collideBoat(this.collision, this.towboat)
+    collideGlider(this.collision, this.tow.glider)
     const bp = this.towboat.body.pos
     const k = this.stepCount++
     for (let bi = 0; bi < this.buoys.length; bi++) {

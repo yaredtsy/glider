@@ -47,6 +47,8 @@ export interface HudState {
   vsi: number
   stallWarn: boolean
   stalled: boolean
+  /** why the glider crashed ('' while flying): impact / tumble / wing / obstacle */
+  crashReason: string
   set: (p: Partial<Omit<HudState, 'set'>>) => void
 }
 
@@ -83,6 +85,7 @@ export const useHud = create<HudState>((set) => ({
   vsi: 0,
   stallWarn: false,
   stalled: false,
+  crashReason: '',
   set: (p) => set(p),
 }))
 

@@ -356,6 +356,7 @@ function MapPicker() {
 function Banner() {
   const state = useHud((s) => s.gameState)
   const prompt = useHud((s) => s.prompt)
+  const crashReason = useHud((s) => s.crashReason)
   const crashed = state === 'CRASHED'
   const text = crashed ? 'WIPEOUT' : prompt
   return (
@@ -374,6 +375,7 @@ function Banner() {
           {text}
         </div>
       )}
+      {crashed && crashReason === 'obstacle' && <div style={{ marginTop: 6, fontSize: 22, fontWeight: 600, letterSpacing: '.14em', color: '#ffd9d3' }}>Hit an obstacle</div>}
     </div>
   )
 }

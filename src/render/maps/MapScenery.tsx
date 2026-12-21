@@ -1,6 +1,7 @@
 import { useGame } from '../../game/store'
 import { world } from '../../sim/world'
 import { AmazonScenery } from './AmazonScenery'
+import { ColliderWireframes } from './colliderMeshes'
 import { FjordScenery } from './FjordScenery'
 import { Terrain } from './Terrain'
 import { VeniceScenery } from './VeniceScenery'
@@ -20,6 +21,7 @@ export function MapScenery() {
       {id === 'venice' && <VeniceScenery />}
       {id === 'amazon' && <AmazonScenery />}
       {id === 'fjord' && <FjordScenery />}
+      <ColliderWireframes />
     </>
   )
 }

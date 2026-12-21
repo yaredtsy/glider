@@ -32,7 +32,7 @@ const _hv = new Vector3()
 const _hf = new Vector3()
 const _hw = new Vector3()
 
-export type CrashReason = '' | 'impact' | 'tumble' | 'wing'
+export type CrashReason = '' | 'impact' | 'tumble' | 'wing' | 'obstacle'
 
 /** water contact points in the rig (hips) frame, with the share of the support each carries */
 const CONTACT: { x: number; y: number; z: number; w: number; tip: boolean }[] = [
@@ -151,7 +151,7 @@ export class Glider implements TowedBody {
   private readonly p0 = new Vector3()
   private readonly q0 = new Quaternion()
 
-  constructor(private readonly rider: RiderState) {
+  constructor(readonly rider: RiderState) {
     this.refreshGeometry()
   }
 
@@ -750,6 +750,11 @@ export class Glider implements TowedBody {
       // the dive is on (boat under water, or the rider mid fold) and the wings are not folded: an open wing slamming in is a wipeout at a lower sink rate
       else if ((this.boatUnder || this.rider.dive > 0.05) && vRelY < -config.glider.underwater.crashEntrySink) this.crash('impact')
     }
+  }
+
+  /** Hit a map obstacle (collide.ts): a wipeout. */
+  hitObstacle() {
+    if (!this.crashed) this.crash('obstacle')
   }
 
   private crash(why: CrashReason) {
