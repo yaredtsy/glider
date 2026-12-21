@@ -349,12 +349,13 @@ export const config = {
      *  Open: all panels flat in one plane, the sweep is in the panel shapes. Packed: the wing swings to point aft (shoulderY -90), then the
      *  outer panels accordion back over it (Z hinges at +-180), a slim slab flat against the pack, pointing down when standing. */
     render: {
-      /** ANGEL RESTING WING: the wing pivots up on the shoulder pod (span up and back, chord outward, plane = the back plane, shallow V
-       *  from above), the outer panel folds back down on the hinge line (Z hinge, 172 deg) and the winglet hangs a little off it. */
+      /** HANGING WING (docs/refs/11-wingsuit-packed-back.png): the wing pivots down on its shoulder pod and hangs along the flank, outside the arm,
+       *  tilted 15 deg outward (shoulderY -75: the span runs down-and-out, the chord inward, the deck faces the back). The hinges stay straight
+       *  (elbow 0), the winglet kicks OUTWARD in the wing plane (wristY 90, pivoted at the leading edge, see `tipPivot`). */
       keyPacked: {
-        shoulderX: -61, shoulderY: 61.1, shoulderZ: 79.6,
-        elbowX: 0, elbowY: 0, elbowZ: 172,
-        wristX: 0, wristY: 0, wristZ: -15,
+        shoulderX: 0, shoulderY: -75, shoulderZ: 0,
+        elbowX: 0, elbowY: 0, elbowZ: 0,
+        wristX: 0, wristY: 90, wristZ: 0,
       },
       /** open: a little dihedral (the wing rises outward), the hinge line bends 3 deg, the winglets are canted up 50 deg */
       keyOpen: {
@@ -363,7 +364,14 @@ export const config = {
         wristX: 0, wristY: 0, wristZ: 50,
       },
       /** the panel chords are telescoped to this fraction while stowed (plates slide under each other), 1 when open */
-      packedChord: 0.55,
+      packedChord: 0.4,
+      /** the inner and outer panel spans are scaled to this while hanging (the winglet to `packedTip`), 1 when open */
+      packedSpan: 0.7,
+      packedTip: 0.85,
+      /** the shoulder joint sits this far (m, glider frame, right wing) from the pod while hanging, so the wing hangs outside the arm; eases to 0 on the unfold */
+      packedOffset: [0.44, 0, -0.06] as [number, number, number],
+      /** the chord position (wing frame z) the winglet turns about when it kicks out: its leading-edge end, so it sticks out from the wing's outer edge */
+      tipPivot: 0.5,
       /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent */
       pin: [0.0115, 0.0173] as [number, number],
     },
