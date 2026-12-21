@@ -146,9 +146,11 @@ export const config = {
       deepRamp: 0.4,
       /** ArrowUp does nothing unless the centre of mass is deeper than this (m): on the surface only ArrowDown works */
       surfaceDepth: 0.25,
-      /** fully wetted forward drag (N s^2/m^2). With about 5.5 kN of thrust (maxThrust + speedHoldMax) the under-water top speed is
-       *  sqrt((5500 - linear drag) / 36) = about 12 m/s. (A 1 m^2 front area with Cd 0.07 is a very clean hull; it is the game-feel number.) */
-      dragForwardSub: 36,
+      /** fully wetted forward drag (N s^2/m^2) = 0.5 x 1025 x Cd x A, so Cd x A = 0.0137 m2. With about 5.5 kN of thrust (maxThrust + speedHoldMax) the
+       *  under-water top speed is sqrt((5500 - linear drag) / 7) = about 26.5 m/s, 95 % of the 27.9 m/s surface top speed (user: "the speed should not
+       *  decrease underwater"). Reasoning: a planing hull on the surface pays wave and spray drag; a submerged one is a smooth closed body with
+       *  no wave-making (Cd 0.025 on 0.55 m2 of frontal area: a jet-boat sized fuselage), so its drag per m/s^2 is a fraction of the old game-feel 36. */
+      dragForwardSub: 7,
       /** fully wetted vertical (cross-flow) drag (N s^2/m^2): 0.5 * 1025 * 0.45 * 3.8 m^2 plan area. Together with the hull alignment
        *  below it makes the velocity follow the nose. */
       dragVerticalSub: 900,
@@ -451,9 +453,9 @@ export const config = {
       gateStart: 0.6,
       /** the dive planes (hand tips) hang this far (m) below the centre, in the body frame: the medium for the plane forces is sampled there */
       planeDrop: 0.35,
-      /** hull drag (folded body): forward Cd and frontal area (m2) */
-      hullCd: 0.3,
-      hullArea: 0.12,
+      /** hull drag (folded body): forward Cd and frontal area (m2). A streamlined torpedo (the dive pose of DIVE_PLAN section 2: prow, closed hull, stern fin): Cd x A = 0.006 m2, about 2.3 kN at 28 m/s (was 0.036 m2, 14 kN at 28 m/s: far over maxTension) */
+      hullCd: 0.08,
+      hullArea: 0.075,
       /** cross-flow drag of the prone hull (sideways and up / down): Cd and projected area (m2). Gives the hull its alignment with the flow */
       crossCd: 1.0,
       crossArea: 0.6,
@@ -461,10 +463,14 @@ export const config = {
       buoyancy: 1.03,
       /** hull sample points along the body (m, hips frame z; forward is -z), they share drag and buoyancy equally and give the righting / pitch damping */
       hullZ: [-0.8, -0.3, 0.2] as [number, number, number],
-      /** trim angle of attack (deg) of the dive planes with no input: about zero lift (the zero-lift offset alpha0Deg is 2), so the folded rider is neutral */
-      trimDeg: 1,
+      /** trim angle of attack (deg) of the dive planes with no input: ZERO lift (the flight alpha0Deg is 2, so the alpha is -2; it was +1 = CL 0.18, harmless at 12 m/s but 4.6 kN of lift at 26 m/s, which held the rider up at the surface against the rope) */
+      trimDeg: -2,
       /** a folded rider keeps the stiff line under water, except while the boat is still faster than this (m/s; above the 12 m/s under-water top speed of the boat): the entry transient, where the soft (wet) line takes the snatch */
-      softLineSpeed: 14,
+      softLineSpeed: 99,
+      /** ... and only deeper than this (m below the surface): within it (the entry and exit transients) the soft line takes the snatch */
+      softLineDepth: 4,
+      /** above this speed (m/s) the pilot's plane deflection (alpha swing from the trim) is scaled by (ref / V)^2: the force on the planes and the cross-flow on the hull go with V^2, so the same force as at this speed is all a fast tow gets */
+      planeRefSpeed: 14,
       /** cap (x air value) on the angular damping scale in water: a damping scaled by rho would be unstable at 60 Hz */
       dampMax: 2.5,
       /** open wing (or still folding) AND the dive is on (boat under water or rider mid fold): a sink rate above this (m/s) at water contact is a wipeout */
@@ -752,12 +758,11 @@ export const config = {
     throttleFallTime: 0.7,
     /** ... while the glider is wet / floating the throttle comes up over this many seconds (a gentle restart from the water) */
     throttleRiseWet: 4.0,
-    /** DIVE TOW SPEED CAP (m/s). While the rider is in the dive pose (folded, folding or reopening: rider.dive above 0.05) the boat's jet gives no thrust above
-     *  this speed (it fades out over 1 m/s; the 12 m/s under-water top speed is below it, so only a boat that has surfaced is held). A folded rider dragged through water at 18+ m/s needs 6+ kN of rope; a boat that
-     *  surfaces at full throttle stretches the rope (more than 50 % strain) and slingshots the rider out at twice the boat speed, and the
-     *  folded body, with no wing to hold its attitude, is pitched nose-down by that rope pull and tumbles (a wipeout) before it can reopen.
-     *  A real operator eases off while the diver is in the water. The cap lifts as soon as the wings are open again. */
-    diveTowSpeed: 13,
+    /** DIVE TOW SPEED CAP (m/s): REMOVED (Infinity) in commit 3 of the dive work. Stage 2d added a 13 m/s cap while the rider is in the dive pose
+     *  because the boat surfaced from 12 m/s (under water) to 28 m/s (planing) and the folded rider, whose drag was 0.036 m2 x q, was slingshot.
+     *  Now the boat keeps its surface speed under water (dragForwardSub 7) and the rider is a streamlined torpedo (hull Cd x A 0.006 m2), so there is no speed jump
+     *  to cap. The mechanism stays (boat.controls.speedLimit) for tuning. */
+    diveTowSpeed: Infinity,
   },
   game: {
     /** boat speed (m/s) needed to launch */

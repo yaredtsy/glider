@@ -208,6 +208,28 @@ describe('Self-dive with S (paravane): the boat stays on the surface', () => {
   })
 })
 
+describe('Self-dive at full boat speed (about 28 m/s on the surface)', () => {
+  it('S held at full throttle: folded, towed under at the boat speed, the rope stays under maxTension, W brings it out and it reopens', () => {
+    const s = towedAt(40, 1, 6)
+    const w = watcher(s)
+    s.game.input.pitch = -1
+    s.run(9, w.each)
+    expect(w.r.crashed).toBe(false)
+    expect(w.r.maxT).toBeLessThan(config.rope.maxTension)
+    expect(s.g.folded).toBe(true)
+    expect(s.g.altitude).toBeLessThan(-1.5)
+    expect(s.boat.speed).toBeGreaterThan(24)
+    s.game.input.pitch = 1
+    s.run(8, w.each, () => s.rider.dive === 0 && s.g.altitude > 1)
+    s.game.input.pitch = 0
+    s.run(6, w.each)
+    expect(w.r.crashed).toBe(false)
+    expect(w.r.maxT).toBeLessThan(config.rope.maxTension)
+    expect(s.rider.dive).toBe(0)
+    expect(s.game.state).toBe('TOWED')
+  })
+})
+
 describe('Self-dive: entry and exit envelope', () => {
   for (const alt of [3, 5, 8, 9, 11, 16]) {
     it(`S held from ${alt} m: a folded entry is never a crash, rope under maxTension, depth about 8 m`, () => {

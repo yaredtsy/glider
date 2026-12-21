@@ -272,7 +272,7 @@ export class TowSystem {
       // (also just before touchdown: low over the water, or the tow too slow to keep the glider up)
       // a folded rider is towed under water on purpose: stiff line, except during the entry transient (boat still fast), when the soft line takes the snatch
       // ... and the soft line also takes the snatch of a folded launch under water (a short line, the water brakes the rider at once)
-      const stiffDive = g.folded && this.boat.speed < config.glider.underwater.softLineSpeed && rope.L > config.game.launchRope + 0.5
+      const stiffDive = g.folded && this.boat.speed < config.glider.underwater.softLineSpeed && rope.L > config.game.launchRope + 0.5 && g.altitude < -config.glider.underwater.softLineDepth
       const wetNow = !stiffDive && (g.splashed || g.wet > 0.05 || g.altitude < rc.softAlt)
       const eaTarget = wetNow ? rc.EAWet : rc.EA
       rope.softEA = true

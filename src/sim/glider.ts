@@ -571,6 +571,12 @@ export class Glider implements TowedBody {
         this.lowTimer = Math.max(0, this.lowTimer - 2 * _dt)
       }
       this.lowSpeed = this.lowTimer > 0.6
+      // under water the plane (and the hull cross-flow) force grows with V^2: above planeRefSpeed the planes are limited to the deflection that gives the
+      // force they give at planeRefSpeed (the pilot's alpha swing from the trim shrinks with (ref / V)^2), so a fast tow is not twitchy or over-stressed
+      if (gate > 0 && V > uw.planeRefSpeed) {
+        const trimR = trimDeg * DEG
+        aTarget = trimR + (aTarget - trimR) * (1 - gate * (1 - (uw.planeRefSpeed * uw.planeRefSpeed) / (V * V)))
+      }
       aTarget -= edge * tw.windowNoseDownDeg * DEG
       let tx = -qT * c.pitchStiff * (alpha - aTarget) - c.pitchLevel * this.pitchAngle * (1 - Math.abs(pc))
       let tz = -qT * c.rollControl * rc + qT * c.rollLevel * this.bank + qT * c.dihedral * beta

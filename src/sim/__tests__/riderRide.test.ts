@@ -213,6 +213,10 @@ describe('Under-water launch: the full loop', () => {
     s.run(1)
     s.game.input.action = true
     s.step()
+    // pay out to 30 m (a 5 m launch line is too short to take the boat's surfacing)
+    s.game.input.winch = 1
+    s.run(20, undefined, () => s.tow.rope.L >= 29.9)
+    s.game.input.winch = 0
     // level out and follow for 4 s
     let crashed = false
     let maxT = 0

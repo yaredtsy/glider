@@ -197,6 +197,19 @@ that exists now changes.
   no crash, rope peak about 5.4 kN at about 21 m/s boat speed (the boat is cut to the 13 m/s dive cap once folded). A conflict with an old test:
   `riderDive` "never auto-folds" held S 6 s at the water; holding S there is now the self-dive, so it taps S 0.25 s. Drive: `npm run drive -- selfdive`.
 
+- Stage 3d done (speed does not decrease under water; user: "the speed should not decrease underwater"). Boat: `dragForwardSub` 36 -> 7
+  (Cd x A 0.0137 m2, a smooth closed hull without wave drag): under-water top speed 26.5 m/s = 95 % of the 27.9 m/s surface top speed
+  (was 12). Rider: hull Cd x A 0.036 -> 0.006 m2 (Cd 0.08 x 0.075 m2, torpedo: 2.3 kN at 28 m/s, was 14 kN), trim alpha +1 -> -2 deg (zero
+  lift; the old +1 gave 4.6 kN of lift at 26 m/s and held the rider at the surface), `planeRefSpeed` 14: above it the pilot's plane swing
+  shrinks with (14/V)^2 (the force on the planes and the cross-flow hull go with V^2: at 21 m/s a W exit shot the rider out at 17 m/s climb and
+  8 kN). Rope: the stiff / soft rule is by depth, not by boat speed: soft within `softLineDepth` 4 m of the surface (entry and exit transients,
+  the rider is slowed from 28 m/s in 0.3 s), stiff below. The `diveTowSpeed` cap (13 m/s) is REMOVED (set to Infinity, the mechanism stays).
+  Rope peaks (tests): full loop at full throttle 7.3 kN, S self-dive at full boat speed 6.9 kN, steady 3.7 kN at the rider end plus about
+  1.3 kN of the rope's own drag at the winch end (limit 8). Known gaps: the margin is thin (under 10 %); a 45 deg boat jump at the full
+  26 m/s (17 m high) loads the rope with 14 kN, so that test now eases the throttle to 0.4 first; a boat surfacing on the short 5 m launch line
+  (never paid out) peaks above 8 kN; at 26 m/s the boat's depth-margin rule limits the dive angle earlier (about -35 deg), a 55 deg exit
+  is no longer reachable (the boat is already at the surface), and the attitude hold test runs 3 s, not 5 s.
+
 ## Decisions (user, 2026-12-20)
 
 **Stage 2c (user, later the same day): the boat dives by PITCH, like flight, not like an elevator.** "its going to be like submarine or

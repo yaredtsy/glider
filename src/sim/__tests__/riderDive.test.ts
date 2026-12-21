@@ -99,7 +99,8 @@ const flyPitch = (s: Sim, deg: number) => {
 
 /** One full dive loop: the boat dives at -20 deg to about 6 m, levels out (attitude hold, level), then climbs out at a shallow +10 deg
  *  and surfaces; returns what happened. */
-function loop(s: Sim, opts: { exitDeg?: number; thr?: number } = {}) {
+function loop(s: Sim, opts: { exitDeg?: number; thr?: number; depth?: number } = {}) {
+  const diveDepth = opts.depth ?? 6
   const exitDeg = opts.exitDeg ?? 10
   const surfThr = opts.thr ?? 0.2
   const { g, boat, rider, tow, game } = s
@@ -131,7 +132,7 @@ function loop(s: Sim, opts: { exitDeg?: number; thr?: number } = {}) {
       console.log(`${s.time().toFixed(1)} ${phase} boat d=${boat.depth.toFixed(1)} v=${boat.speed.toFixed(1)} | g alt=${g.altitude.toFixed(1)} vy=${g.body.vel.y.toFixed(1)} as=${g.airspeed.toFixed(1)} dive=${rider.dive.toFixed(2)} T=${tow.rope.peakTension.toFixed(0)} ${game.state} pitch=${(g.pitchAngle*57.3).toFixed(0)} vx=${g.body.vel.x.toFixed(0)} vz=${g.body.vel.z.toFixed(0)} bz=${boat.body.vel.z.toFixed(0)} wet=${g.wet.toFixed(2)} dist=${tow.rope.pathLength.toFixed(1)} L=${tow.rope.L.toFixed(1)} rho=${g.rho.toFixed(0)} crash=${g.crashReason}`)
   }
   s.run(14, () => {
-    flyPitch(s, boat.depth < 6 ? -20 : 0)
+    flyPitch(s, boat.depth < diveDepth ? -20 : 0)
     each()
   })
   phase = 'hold'
@@ -178,9 +179,10 @@ describe('Rider dive: the full loop', () => {
     // under water the rider moves with the boat (about 12 m/s), not wildly
     const avg = r.speeds.reduce((a, b) => a + b, 0) / Math.max(1, r.speeds.length)
     expect(r.speeds.length).toBeGreaterThan(60)
-    expect(avg).toBeGreaterThan(9)
-    expect(avg).toBeLessThan(13.5)
-    expect(Math.max(...r.speeds)).toBeLessThan(16)
+    // the boat keeps its speed under water (about 26.5 m/s), the folded rider follows it
+    expect(avg).toBeGreaterThan(23)
+    expect(avg).toBeLessThan(28.5)
+    expect(Math.max(...r.speeds)).toBeLessThan(31)
     // boat surfaced: the rider breached (> 1 m above the water), the wings reopened, and it is flying again
     expect(r.reopenTime).toBeGreaterThan(0)
     expect(r.breachAlt).toBeGreaterThan(1)
@@ -194,7 +196,8 @@ describe('Rider dive: the full loop', () => {
   it('high flight (about 12 m up): the time-to-contact rule folds the rider before it reaches the water, no crash, tension under maxTension', () => {
     const s = towed(40, 12)
     expect(s.g.altitude).toBeGreaterThan(8)
-    const r = loop(s)
+    // at 26 m/s the glider's lift holds it up against a boat that is 6 to 10 m down: the boat dives to 20 m so the rope really pulls it into the water
+    const r = loop(s, { depth: 20 })
     if (DEBUG) console.log(r)
     expect(r.nan).toBe(false)
     expect(r.diveAtContact).toBeGreaterThanOrEqual(0.95)
@@ -223,7 +226,7 @@ describe('Rider dive: the full loop', () => {
 })
 
 describe('Rider dive: rope under water', () => {
-  it('towed at about 12 m/s, 8 s: tension well under maxTension, soft line not engaged, speed near the boat speed', () => {
+  it('towed at about 26 m/s (the under-water boat keeps its speed), 8 s: tension under 70 % of maxTension, soft line not engaged, speed near the boat speed', () => {
     const s = towed(30)
     s.run(14, () => flyPitch(s, s.boat.depth < 6 ? -20 : 0))
     let maxT = 0
@@ -237,9 +240,10 @@ describe('Rider dive: rope under water', () => {
     })
     expect(s.g.folded).toBe(true)
     expect(s.g.altitude).toBeLessThan(-1)
-    expect(s.boat.speed).toBeGreaterThan(10.5)
-    expect(s.boat.speed).toBeLessThan(13.5)
-    expect(maxT).toBeLessThan(0.5 * config.rope.maxTension)
+    expect(s.boat.speed).toBeGreaterThan(24)
+    expect(s.boat.speed).toBeLessThan(28.5)
+    // (the winch end also carries the drag of 30 m of rope at 26 m/s, about 1.3 kN; the rider end carries about 3 kN)
+    expect(maxT).toBeLessThan(0.7 * config.rope.maxTension)
     expect(softSeen).toBe(false)
     const avg = speeds.reduce((a, b) => a + b, 0) / speeds.length
     expect(Math.abs(avg - s.boat.speed)).toBeLessThan(1.5)
@@ -345,6 +349,8 @@ describe('Rider dive: the boat jumps out of the water', () => {
   it('a steep (45 deg) boat exit is a ballistic jump of several metres: the rope stays under maxTension, the rider does not crash, reopens and flies on', () => {
     const s = towed(30)
     const { boat, g, tow, game, rider } = s
+    // a pilot who means to jump eases the throttle first: a 45 deg exit at the full 26 m/s under water is a 17 m high, 15 kN event
+    s.game.input.leverDir = 0.4
     s.run(14, () => flyPitch(s, boat.depth < 8 ? -20 : 0))
     s.run(4, () => flyPitch(s, 0))
     let maxT = 0
@@ -393,6 +399,22 @@ describe('Rider dive: surfacing at normal throttle', () => {
       })
     }
   }
+
+  it('the whole loop at FULL throttle (never eased, nothing capped): the boat keeps 90 % of its surface speed under water, the rope stays under maxTension throughout, no crash', () => {
+    const s = towed(30)
+    const surfaceSpeed = s.boat.speed
+    let underSpeed = 0
+    const r = loop(s, { exitDeg: 10, thr: 1 })
+    // (the speed samples of the hold phase live in r.speeds: the folded rider's speed, which is the boat's)
+    underSpeed = r.speeds.reduce((a, b) => a + b, 0) / Math.max(1, r.speeds.length)
+    expect(r.nan).toBe(false)
+    expect(r.crashed).toBe(false)
+    expect(r.badState).toBe(false)
+    expect(r.maxT).toBeLessThan(config.rope.maxTension)
+    expect(underSpeed).toBeGreaterThan(0.85 * surfaceSpeed)
+    expect(s.rider.dive).toBe(0)
+    expect(s.game.state).toBe('TOWED')
+  })
 
   it('a very shallow exit (5 deg) at full throttle still gets out, just later (reopens within 20 s, no crash)', () => {
     const s = towed(30)

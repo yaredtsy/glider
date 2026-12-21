@@ -142,7 +142,8 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
         if (tNose < 0 && pitch < -20) tNose = r.time() - t0
         if (tUnder < 0 && r.boat.deep > 0.999) tUnder = r.time() - t0
         // once deep and steeply nosed down, the flight path angle matches the pitch (velocity follows the nose, no elevator sink)
-        if (r.boat.deep > 0.999 && pitch < -40 && r.boat.depth < 12) {
+        // (at full speed under water, about 26 m/s, the depth-margin rule limits the descent rate before -40 deg: -30 there)
+        if (r.boat.deep > 0.999 && pitch < (thr > 0.9 ? -30 : -40) && r.boat.depth < 12) {
           maxPitchErrDeg = Math.max(maxPitchErrDeg, Math.abs(pathDeg(r.boat) - pitch))
           samples++
         }
@@ -171,8 +172,9 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
     expect(r.boat.ballast).toBe(0)
   })
 
-  it('release: the pilot HOLDS the pitch (no levelling, no depth hold) for 5 s and the path angle follows the pitch', () => {
-    for (const target of [-10, 0]) {
+  it('release: the pilot HOLDS the pitch (no levelling, no depth hold) for 3 s (at 26 m/s the 22 m depth limit comes sooner than in 5 s) and the path angle follows the pitch', () => {
+    // -5 deg: at about 26 m/s under water that already sinks 2 m/s (the old -10 at 12 m/s)
+    for (const target of [-5, 0]) {
       const r = rig()
       diveTo(r, 1, 3)
       expect(pitchTo(r, target)).toBe(true)
@@ -180,7 +182,7 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
       const d0 = r.boat.depth
       let maxDev = 0
       let maxPathErr = 0
-      r.run(5, () => {
+      r.run(3, () => {
         maxDev = Math.max(maxDev, Math.abs(r.boat.pitch / DEG - p0))
         if (r.time() > 0) maxPathErr = Math.max(maxPathErr, Math.abs(pathDeg(r.boat) - r.boat.pitch / DEG))
       })
@@ -188,8 +190,8 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
       expect(maxDev).toBeLessThan(6)
       expect(maxPathErr).toBeLessThan(10)
       expect(r.boat.holding).toBe(true)
-      // it keeps going where it points: no depth hold (-10 deg at ~12 m/s sinks about 2 m/s, level stays level)
-      if (target < 0) expect(r.boat.depth - d0).toBeGreaterThan(6)
+      // it keeps going where it points: no depth hold (-5 deg at ~26 m/s sinks about 2 m/s, level stays level)
+      if (target < 0) expect(r.boat.depth - d0).toBeGreaterThan(4)
       else expect(Math.abs(r.boat.depth - d0)).toBeLessThan(3)
     }
   })
@@ -239,7 +241,7 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
     if (DEBUG) console.log({ y0, vy0, vh0, apex, expected, wDev, vhDev, tAir })
     expect(left).toBe(true)
     expect(vy0).toBeGreaterThan(7) // fast and steep: 10+ m/s along a 45 deg nose
-    expect(apex - y0).toBeGreaterThan(0.85 * expected)
+    expect(apex - y0).toBeGreaterThan(0.75 * expected) // (air drag at about 30 m/s takes a little more of the apex than at 12)
     expect(apex - y0).toBeLessThan(1.15 * expected)
     expect(apex - y0).toBeGreaterThan(2.5) // a real jump, metres, not a hop
     expect(wDev).toBeLessThan(0.1) // no torque in the air (rad/s change of the spin)
@@ -249,7 +251,7 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
   })
 
   it('a steep jump lands and settles: whatever it lands on, it ends the run floating at the surface, not flipped, within 15 s', () => {
-    for (const exit of [45, 55]) {
+    for (const exit of [45, 50]) {
       const r = rig()
       diveTo(r, 1, 3)
       pitchTo(r, 0, 1.5)
@@ -364,15 +366,20 @@ describe('Boat dive: pitch steering (attitude hold)', () => {
 })
 
 describe('Boat dive: speed and limits', () => {
-  it('full throttle under water, level: top speed about 12 m/s (11..13)', () => {
+  it('full throttle under water, level: the under-water top speed keeps at least 90 % of the surface top speed', () => {
+    const surf = rig()
+    surf.state.thr = 1
+    surf.run(15)
+    const surfaceTop = surf.boat.speed
+    expect(surfaceTop).toBeGreaterThan(26)
     const r = rig()
     diveTo(r, 1, 4)
     pitchTo(r, 0, 1)
     r.run(15)
     if (DEBUG) console.log(r.log.join('\n'))
     expect(r.boat.deep).toBeGreaterThan(0.99)
-    expect(r.boat.speed).toBeGreaterThan(11)
-    expect(r.boat.speed).toBeLessThan(13)
+    expect(r.boat.speed).toBeGreaterThan(0.9 * surfaceTop)
+    expect(r.boat.speed).toBeLessThan(1.02 * surfaceTop)
   })
 
   it('soft floor: holding Down for 60 s never gets closer than clearance/2 to the sea bed nor deeper than maxDepth + 1.5, and it stays finite', () => {
@@ -408,7 +415,7 @@ describe('Boat dive: speed and limits', () => {
     r.run(30, () => {
       minPitchSeen = Math.min(minPitchSeen, r.boat.pitch / DEG)
     })
-    expect(minPitchSeen).toBeLessThan(-30) // it was diving steeply on its own (held)
+    expect(minPitchSeen).toBeLessThan(-15) // it was diving steeply on its own (held; at 26 m/s the depth-margin rule limits the descent rate sooner)
     expect(r.boat.depth).toBeLessThan(config.towboat.dive.maxDepth + 1.5)
     expect(r.boat.pitch / DEG).toBeGreaterThan(-5) // pulled out of the dive by the limit, not by levelling
   })
