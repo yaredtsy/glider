@@ -70,6 +70,13 @@ export function RiderGliderRig() {
     const n = Math.hypot(_fwd.x, _fwd.z) || 1
     riderView.fx = -_fwd.x / n
     riderView.fz = -_fwd.z / n
+    for (let i = 0; i < 2; i++) {
+      rig.glider.tips[i].updateWorldMatrix(true, false)
+      riderView.tips[i].setFromMatrixPosition(rig.glider.tips[i].matrixWorld)
+      rig.hands[i].updateWorldMatrix(true, false)
+      riderView.hands[i].setFromMatrixPosition(rig.hands[i].matrixWorld)
+    }
+    riderView.anchors = true
   })
 
   return (

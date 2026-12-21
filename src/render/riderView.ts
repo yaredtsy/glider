@@ -6,4 +6,8 @@ export const riderView = {
   /** horizontal heading unit vector of the rider (forward) */
   fx: 0,
   fz: -1,
+  /** world positions of the wing tips and hands (left, right), valid when `anchors` is set by the rig */
+  tips: [new Vector3(), new Vector3()],
+  hands: [new Vector3(), new Vector3()],
+  anchors: false,
 }

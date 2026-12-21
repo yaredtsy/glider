@@ -3,6 +3,7 @@ import {
   CapsuleGeometry,
   CatmullRomCurve3,
   Group,
+  type Object3D,
   MathUtils,
   Mesh,
   Quaternion,
@@ -40,6 +41,8 @@ export interface RiderRig {
   /** chest point, for the inspect camera */
   chest: Group
   glider: ReturnType<typeof buildGlider>
+  /** the two hands (render-side anchors for the under-water trails) */
+  hands: Object3D[]
   update(rider: RiderState): void
 }
 
@@ -251,5 +254,5 @@ export function buildRider(): RiderRig {
     }
   }
 
-  return { root, chest, glider, update }
+  return { root, chest, glider, hands: arms.map((a) => a.hand), update }
 }

@@ -44,6 +44,8 @@ interface FeatherRef {
 export interface GliderModel {
   /** glider frame: forward -Z, up +Y, origin at the rider's hips */
   root: Group
+  /** the two wing-tip caps (render-side anchors for the under-water bubble trails) */
+  tips: Object3D[]
   update(rider: RiderState): void
 }
 
@@ -108,6 +110,7 @@ export function buildGlider(): GliderModel {
   const capGeo = new SphereGeometry(0.03, 8, 6)
 
   const feathers: FeatherRef[] = []
+  const tips: Object3D[] = []
   const sideScal: { scal: { obj: Object3D; x: number }[][]; boneGs: Group[]; shoulder: Group }[] = []
   const sideJoints: Group[][] = [] // per side: [shoulder, elbow, wrist]
 
@@ -167,6 +170,7 @@ export function buildGlider(): GliderModel {
         const cap = new Mesh(capGeo, mats.gunmetalSmooth)
         cap.position.x = boneLen[2]
         parent.add(cap)
+        tips.push(cap)
         scal[2].push({ obj: cap, x: boneLen[2] })
       }
     }
@@ -316,5 +320,5 @@ export function buildGlider(): GliderModel {
     }
   }
 
-  return { root, update }
+  return { root, tips, update }
 }
