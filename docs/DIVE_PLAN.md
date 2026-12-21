@@ -36,8 +36,7 @@ of the head spreads the entry over time and cuts the peak load. This is why the 
 **Revision 5 (stage 5a, current look; supersedes the feather descriptions in the older revisions below).** There are no feathers any
 more. The wing is three rigid flat panels per side hinged on straight chord-wise edges (see `docs/refs/08-wingsuit-jet-ref.jpg`). In the dive
 the panels fold into a faceted shield: the inner panels rise into a roof ridge with the orange leading edges meeting at a prow ahead of the
-helmet, the outer panels are the flank walls, the orange tip fins tuck under the belly leaving a small gap. The tail does not morph. The
-older revisions below remain only as the history of the idea (the "feather" and "plates" there no longer exist in the code).
+helmet, the outer panels are the flank walls, the orange tip fins tuck under the belly leaving a small gap. The tail does not morph. Refs 09 and 10 added: the PACKED pose is the angel resting wing again (pivot pod, humerus up and back, outer panel folded down on the hinge line, winglet hanging), the open wing is articulated (pivot pods with bolt caps, dihedral, upturned winglets, separate flap surfaces, hinge brackets), and the pack is a shield with a spine slot and long pylons. The older revisions below remain only as the history of the idea (the "feather" and "plates" there no longer exist in the code).
 
 **Revision 4 (user sketch `docs/refs/07-dive-front-sketch.png`, front view from the head; this is
 the current target).** Seen head-on, each wing is a three-segment bracket around the body, made of

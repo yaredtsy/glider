@@ -349,24 +349,22 @@ export const config = {
      *  Open: all panels flat in one plane, the sweep is in the panel shapes. Packed: the wing swings to point aft (shoulderY -90), then the
      *  outer panels accordion back over it (Z hinges at +-180), a slim slab flat against the pack, pointing down when standing. */
     render: {
+      /** ANGEL RESTING WING: the wing pivots up on the shoulder pod (span up and back, chord outward, plane = the back plane, shallow V
+       *  from above), the outer panel folds back down on the hinge line (Z hinge, 172 deg) and the winglet hangs a little off it. */
       keyPacked: {
-        shoulderX: 0, shoulderY: 0, shoulderZ: 179.9,
-        elbowX: 0, elbowY: 0, elbowZ: -179.9,
-        wristX: 0, wristY: 0, wristZ: 179.9,
+        shoulderX: -61, shoulderY: 61.1, shoulderZ: 79.6,
+        elbowX: 0, elbowY: 0, elbowZ: 172,
+        wristX: 0, wristY: 0, wristZ: -15,
       },
+      /** open: a little dihedral (the wing rises outward), the hinge line bends 3 deg, the winglets are canted up 50 deg */
       keyOpen: {
-        shoulderX: 0, shoulderY: 0, shoulderZ: 0,
-        elbowX: 0, elbowY: 0, elbowZ: 0,
-        wristX: 0, wristY: 0, wristZ: 0,
+        shoulderX: 0, shoulderY: 0, shoulderZ: 6,
+        elbowX: 0, elbowY: 0, elbowZ: 3,
+        wristX: 0, wristY: 0, wristZ: 50,
       },
-      /** packed: each wing flips over about its chord edge and accordions into one slab, span across the back, chord down it. Shoulder position
-       *  (glider frame, right wing) per side [right, left]: the right slab lies on the pack ridge, the left one stacked on top of it (6 layers,
-       *  23 mm apart, touching); z is aft of the tow ring, panels never reach forward of the shoulder less the root strake */
-      packedShoulder: [[0.14, 0.324, -0.12], [0.14, 0.393, -0.12]] as [number, number, number][],
-      /** while unfolding the shoulders first slide out to this x (the slabs part, one under the other), the fold starts after `slideEnd` */
-      slideX: 0.5,
-      slideEnd: 0.15,
-      /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent, one layer (0.023 m) per panel */
+      /** the panel chords are telescoped to this fraction while stowed (plates slide under each other), 1 when open */
+      packedChord: 0.55,
+      /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent */
       pin: [0.0115, 0.0173] as [number, number],
     },
     /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive */
@@ -414,9 +412,9 @@ export const config = {
       /** shoulder joint position (right side) in the glider frame: the leading-edge root of the wing, beside the pack */
       root: [0.14, 0.2, -0.5] as [number, number, number],
       /** panel spans (m): inner panel on the humerus, outer panel on the forearm, tip fin on the hand. Open span = 2 (root x + sum) = 2.64 m */
-      humerus: 0.44,
-      forearm: 0.48,
-      hand: 0.26,
+      humerus: 0.46,
+      forearm: 0.5,
+      hand: 0.3,
       /**
        * PHYSICS ONLY: feather sets. The wing has no feathers any more, but `effectiveWingFactor` (the lift area vs fold) still reads these
        * numbers, so they must not change. Nothing renders them.
@@ -429,12 +427,14 @@ export const config = {
       /**
        * Panel planform, open pose, wing-plane coordinates relative to the shoulder (x outward, z aft). One entry per node: the shoulder root,
        * the elbow hinge, the wrist hinge, the tip. `le` / `te` are the leading and trailing edge z at that node. The hinge lines are the
-       * straight edges x = const between the nodes. Leading edge: a root strake (LERX, 45 deg) on the inner panel, 33 deg outer and tip fin; trailing edge straight (z 0.74), so a folded wing is one flush slab.
+       * straight edges x = const between the nodes. Leading edge: a root strake (LERX, 45 deg) on the inner panel, 33 deg outer and tip fin; trailing edge straight (z 0.74); the tip fin is a swept-back upturned winglet.
        */
-      le: [-0.25, 0.2, 0.5, 0.69] as number[],
+      le: [-0.25, 0.2, 0.5, 0.7] as number[],
       te: [0.74, 0.74, 0.74, 0.74] as number[],
+      /** tip fin (winglet) trailing point (x relative to the wrist hinge, z) */
+      tipPoint: [0.17, 0.98] as [number, number],
       /** tip fin trailing point (x relative to the wrist hinge, z) */
-      tipPoint: [0.2, 0.74] as [number, number],
+
     },
     /** UNDER WATER (stage 3, dive mode): the glider forces when the rider is in the dive pose. Every term is gated by the dive pose
      *  (`gateStart`..`foldedDive` of rider.dive), so an open wing behaves exactly as before. */
