@@ -157,18 +157,9 @@ export function DebugPanel() {
     elbowX: deg, elbowY: deg, elbowZ: deg,
     wristX: deg, wristY: deg, wristZ: deg,
   }
-  useControls('Wing keyframe: PACKED', () => bind(config.glider.keyPacked, keySpec))
-  useControls('Wing keyframe: DISPLAY', () => bind(config.glider.keyDisplay, keySpec))
-  useControls('Wing keyframe: OPEN', () => bind(config.glider.keyOpen, keySpec))
-  useControls('Empennage', () =>
-    bind(config.glider.tail, {
-      sweepClosedDeg: deg,
-      sweepOpenDeg: deg,
-      fanDeg: { min: 0, max: 40, step: 0.5 },
-      anhedralDeg: { min: -20, max: 30, step: 0.5 },
-      finCantDeg: { min: -10, max: 50, step: 0.5 },
-    }),
-  )
+  useControls('Wing keyframe: PACKED (render)', () => bind(config.glider.render.keyPacked, keySpec))
+  useControls('Wing keyframe: OPEN (render)', () => bind(config.glider.render.keyOpen, keySpec))
+  useControls('Wing keyframe: DIVE (render)', () => bind(config.glider.keyDive, keySpec))
   useControls('Rider', () =>
     bind(config.rider, {
       proneHipHeight: { min: 0.8, max: 3, step: 0.05 },

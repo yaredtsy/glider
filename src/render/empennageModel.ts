@@ -1,99 +1,74 @@
-import { BoxGeometry, Group, Mesh } from 'three'
-import { config } from '../game/config'
-import { tailDiveBlend } from '../sim/gliderKinematics'
+import { Group, Mesh } from 'three'
 import { mats } from './materials'
-import { glowFeather } from './plates'
+import { COL, merge, slab, type Pt } from './plates'
 
 const DEG = Math.PI / 180
-const bracketGeo = new BoxGeometry(0.03, 0.05, 0.05)
+const FIN_T = 0.016
+const BEV = 0.003
+/** leg frame: x outward, -y along the shin to the foot, +z behind the leg (glider up when prone) */
+const IN_X = -0.09 // inner edge of the fin: the centre line between the legs
+const BACK_Z = 0.085 // fin plane offset behind the calf
+const TOP_Y = 0.4
+const BOT_Y = -0.15
+const HINGE_Y = -0.07
+const WIDTH = 0.32
+const V_DEG = 24
 
 export interface Empennage {
-  /** child of the ankle group: origin at the ankle, axes = leg frame (-Y along the shin to the foot, +Z = glider up when prone) */
+  /** child of the shin (knee) group: origin at the ankle, axes = leg frame */
   root: Group
-  /** spread 0..1 (packed against the calf .. open), flap deflection in rad (+ = trailing edge down) */
-  update(spread: number, flap: number, dive?: number): void
+  /** elevon deflection in rad (+ = trailing edge down) */
+  update(flap: number): void
 }
 
 /**
- * Toothless-style tail on one leg: a swept stabilizer of overlapping feather-style plates with anhedral, a hinged
- * trailing flap (elevon) and a small canted vertical fin. Packed, the plates lie flat along the outside of the calf.
- * Built for the right leg; the left leg is a mirror (scale.x = -1).
+ * Jet-wingsuit tail on one leg (docs/refs/08-wingsuit-jet-ref.jpg): a swept navy delta fin behind the calf with an orange tip, canted out in
+ * a V, plus half of the central keel. The two legs together give the V pair and the keel. The shape is the same in every pose (sky, under
+ * water, packed); only the trailing-edge flap (elevon) moves. Built for the right leg; the left leg is a mirror (scale.x = -1).
  */
 export function buildEmpennage(side: 1 | -1): Empennage {
-  const T = config.glider.tail
   const root = new Group()
   root.scale.x = side
   root.name = 'empennage'
-  const bracket = new Mesh(bracketGeo, mats.gunmetal)
-  bracket.position.set(0.075, 0.02, 0)
-  root.add(bracket)
 
-  const plates = T.plates.map(([len, w], k) => {
-    const outer = new Group() // roll against the calf
-    outer.position.set(0.075, 0.01, 0)
-    const sweep = new Group() // in-plane sweep
-    const inner = new Group() // anhedral
-    const base = new Group() // feather frame -> leg frame: width -> +Y (toward the knee), thickness -> +Z, length -> +X
-    base.quaternion.set(0.5, 0.5, 0.5, 0.5)
-    base.position.z = k * 0.008
-    base.add(glowFeather(w, len))
-    outer.add(sweep)
-    sweep.add(inner)
-    inner.add(base)
-    root.add(outer)
-    return { outer, sweep, inner, k }
-  })
+  // fin: triangle in the XY plane, x from the centre line outward (local), y along the leg
+  const xAt = (y: number) => WIDTH * ((TOP_Y - y) / (TOP_Y - BOT_Y)) // outer edge x at height y
+  const xh = xAt(HINGE_Y)
+  const body: Pt[] = [[0, TOP_Y], [0, HINGE_Y], [xh, HINGE_Y]]
+  const finMain = merge([
+    slab(body, FIN_T, BEV, COL.navy),
+    slab([[0, 0.36], [0, 0.1], [0.03, 0.1]], FIN_T + 0.0024, 0, COL.line), // seam
+    slab([[xh - 0.18, HINGE_Y + 0.02], [xh - 0.015, HINGE_Y + 0.02], [xh - 0.17, HINGE_Y + 0.07]], FIN_T + 0.0024, 0, COL.orange), // decal
+    slab([[0.004, TOP_Y - 0.01], [0.03, TOP_Y - 0.01], [xAt(TOP_Y - 0.1) + 0.012, TOP_Y - 0.1], [0.004, TOP_Y - 0.1]], FIN_T + 0.0024, 0, COL.white),
+  ])
+  const fin = new Group()
+  fin.position.set(IN_X, 0, BACK_Z)
+  fin.rotation.y = -V_DEG * DEG // outer edge swings back (+z): a V seen from behind
+  fin.add(new Mesh(finMain, mats.panel))
+  // elevon: grey flap with the orange tip, hinged on the line y = HINGE_Y
+  const hinge = new Group()
+  hinge.position.y = HINGE_Y
+  const xb = xAt(BOT_Y)
+  const flapGeo = merge([
+    slab([[0, 0], [xh, 0], [xb, BOT_Y - HINGE_Y], [0, BOT_Y - HINGE_Y]], FIN_T, BEV, COL.flap),
+    slab([[xh * 0.62, -0.003], [xh * 0.96, -0.003], [xb * 0.98, BOT_Y - HINGE_Y + 0.005], [xb * 0.66, BOT_Y - HINGE_Y + 0.005]], FIN_T + 0.0024, 0, COL.orange),
+  ])
+  hinge.add(new Mesh(flapGeo, mats.panel))
+  fin.add(hinge)
+  root.add(fin)
 
-  // trailing flap on the largest plate: hinge on its trailing edge (feather local x = 0), along its length
-  const flapW = T.flapWidth
-  const flapHinge = new Group()
-  flapHinge.position.set(0, 0, 0.1)
-  const flap = glowFeather(flapW, T.flapLength)
-  flap.position.set(-flapW, -0.004, 0)
-  flapHinge.add(flap)
-  plates[0].inner.children[0].add(flapHinge)
+  // keel: a vertical fin on the centre line behind the calf, the lower half of the legs (YZ plane, thickness along x)
+  const keel = merge([
+    slab([[0, TOP_Y], [0, BOT_Y], [0.22, BOT_Y], [0.2, 0.05]].map(([z, y]) => [z, y] as Pt), FIN_T * 0.8, BEV, COL.navyDark),
+    slab([[0.14, BOT_Y], [0.22, BOT_Y], [0.208, BOT_Y + 0.07], [0.15, BOT_Y + 0.07]], FIN_T * 0.8 + 0.0024, 0, COL.orange),
+  ])
+  keel.rotateY(-Math.PI / 2) // (z, y) outline -> x = 0, z = outline x
+  const keelMesh = new Mesh(keel, mats.panel)
+  keelMesh.position.set(IN_X + 0.004, 0, BACK_Z)
+  root.add(keelMesh)
 
-  // vertical fin
-  const finOuter = new Group()
-  finOuter.position.set(0.075, 0.02, 0)
-  const finInner = new Group()
-  const finBase = new Group()
-  finBase.quaternion.set(0, 0, Math.SQRT1_2, Math.SQRT1_2) // Rz(+90): width -> +Y, length -> +Z (up)
-  finBase.add(glowFeather(T.finWidth, T.finLength))
-  finOuter.add(finInner)
-  finInner.add(finBase)
-  root.add(finOuter)
-
-  function update(spread: number, flapRad: number, dive = 0) {
-    const c = config.glider.tail
-    const dt = config.glider.dive.tailPose
-    const b = dive > 0 ? tailDiveBlend(dive) : 0
-    for (const p of plates) {
-      let roll = (1 - spread) * (Math.PI / 2)
-      let sweep = c.sweepClosedDeg + (c.sweepOpenDeg - c.sweepClosedDeg) * spread - p.k * c.fanDeg * spread
-      let anhedral = c.anhedralDeg * spread
-      if (b > 0) {
-        roll += (dt.plateRoll * DEG - roll) * b
-        sweep += (dt.sweep - p.k * dt.fan - sweep) * b
-        anhedral += (dt.anhedral - anhedral) * b
-      }
-      p.outer.rotation.y = roll
-      // swing out while rolling so the plate clears the calf in transit
-      p.outer.position.x = 0.075 + 0.1 * Math.sin(2 * roll)
-      if (b > 0) p.outer.position.x += (0.075 + dt.plateX - p.outer.position.x) * b
-      p.sweep.rotation.z = sweep * DEG
-      p.inner.rotation.y = anhedral * DEG
-    }
-    flapHinge.rotation.z = flapRad
-    let finRoll = -(1 - spread) * (Math.PI / 2)
-    let finCant = c.finCantDeg * DEG * spread
-    if (b > 0) {
-      finRoll += (dt.finRoll * DEG - finRoll) * b
-      finCant += (dt.finCant * DEG - finCant) * b
-    }
-    finOuter.rotation.x = finRoll
-    finOuter.position.x = 0.075 + (b > 0 ? dt.plateX * b : 0)
-    finInner.rotation.y = finCant
+  function update(flap: number) {
+    hinge.rotation.x = flap
   }
   return { root, update }
 }

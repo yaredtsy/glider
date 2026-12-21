@@ -1,118 +1,168 @@
 import {
   BoxGeometry,
+  BufferGeometry,
   CylinderGeometry,
   Group,
   Mesh,
   Object3D,
   Quaternion,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { computeWingPose, diveBlend, diveEase, diveRetract, featherDiveBlend, featherSpread, featherU, makeWingPose } from '../sim/gliderKinematics'
+import { computeRenderWingPose, diveBlend, diveEase, makeWingPose } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { mats } from './materials'
-import { FEATHER_DEPTH, featherGeometry, flatPlate, unitStripX, unitStripZ } from './plates'
+import { COL, deckSlab, merge, topPlate, type Pt } from './plates'
 
 const Y = new Vector3(0, 1, 0)
-const DEG = Math.PI / 180
 const SPINE_Y = 0.19
 const STICK_ROOT_Z = -0.6
 const STICK_ROOT_X = 0.05
-const FEATHER_STEP = 0.004 // per-feather layer offset inside a set (avoids z-fighting, gives a stacked look)
-
-interface FeatherRef {
-  group: Group
-  /** inner group: roll about the plate's own long axis, plus dive width / length scale */
-  inner: Group
-  rg: Group
-  idx: number
-  /** dive values */
-  dRoll: number
-  ls: number
-  closed: number
-  open: number
-  /** fan angle at dive = 1 */
-  dive: number
-  bone: number
-  /** plate width multiplier at dive = 1 */
-  ws: number
-  u: number
+const T = 0.02 // panel thickness
+const BEVEL = 0.004
+const smooth = (x: number) => {
+  const t = Math.min(1, Math.max(0, x))
+  return t * t * (3 - 2 * t)
 }
 
 export interface GliderModel {
   /** glider frame: forward -Z, up +Y, origin at the rider's hips */
   root: Group
-  /** the two wing-tip caps (render-side anchors for the under-water bubble trails) */
+  /** the two wing-tip anchors (on the orange tip fins; render-side anchors for the under-water bubble trails) */
   tips: Object3D[]
   update(rider: RiderState): void
 }
 
-/** Builds the glider hierarchy (spine, mount, sticks, two bone-arm wings with feathers). Built once. */
+/** a thin parallelogram strip along an edge (x0,z0)-(x1,z1), `w0..w1` aft of it */
+function strip(x0: number, z0: number, x1: number, z1: number, w0: number, w1: number): Pt[] {
+  return [
+    [x0, z0 + w0],
+    [x1, z1 + w0],
+    [x1, z1 + w1],
+    [x0, z0 + w1],
+  ]
+}
+
+/**
+ * Builds one rigid panel (inner, outer or tip fin) as ONE merged mesh: the navy deck, an orange leading edge strip plus a white stripe,
+ * dark grey trailing-edge flap segments, a few panel lines and a decal. Coordinates: x along the span from the hinge, z aft, relative
+ * to the joint level.
+ */
+function panelGeometry(i: number): BufferGeometry {
+  const W = config.glider.wing
+  const L = [W.humerus, W.forearm, W.hand][i]
+  const le0 = W.le[i], le1 = W.le[i + 1]
+  const te0 = W.te[i], te1 = W.te[i + 1]
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+  const lez = (x: number) => lerp(le0, le1, x / L)
+  const tez = (x: number) => lerp(te0, te1, x / L)
+  const parts: BufferGeometry[] = []
+  const line = (x0: number, x1: number, f0: number, f1: number) => {
+    // a panel line from chord fraction f0 at x0 to f1 at x1
+    const z0 = lerp(lez(x0), tez(x0), f0)
+    const z1 = lerp(lez(x1), tez(x1), f1)
+    parts.push(deckSlab(strip(x0, z0, x1, z1, -0.004, 0.004), T + 0.0024, 0, COL.line))
+  }
+  if (i < 2) {
+    parts.push(deckSlab([[0, le0], [L, le1], [L, te1], [0, te0]], T, BEVEL, COL.navy))
+    const dz = T + 0.0024
+    parts.push(deckSlab(strip(0, le0, L, le1, 0, 0.034), dz, 0, COL.orange))
+    parts.push(deckSlab(strip(0, le0, L, le1, 0.046, 0.064), dz, 0, COL.white))
+    // trailing-edge flap segments (dark grey), two per panel with a seam
+    const fw = 0.1
+    const xm = L * 0.5
+    parts.push(deckSlab([[0.004, te0 - fw], [xm - 0.004, tez(xm) - fw], [xm - 0.004, tez(xm)], [0.004, te0]], dz, 0, COL.flap))
+    parts.push(deckSlab([[xm + 0.004, tez(xm) - fw], [L - 0.004, te1 - fw], [L - 0.004, te1], [xm + 0.004, tez(xm)]], dz, 0, COL.flap))
+    if (i === 1) parts.push(deckSlab(strip(0.004, te0 - fw - 0.03, L - 0.004, te1 - fw - 0.03, 0, 0.022), dz, 0, COL.orange))
+    // panel lines: a spanwise seam and a chordwise one
+    line(0.03, L - 0.03, 0.5, 0.5)
+    parts.push(deckSlab([[L * 0.5 - 0.003, lez(L * 0.5) + 0.09], [L * 0.5 + 0.003, lez(L * 0.5) + 0.09], [L * 0.5 + 0.003, tez(L * 0.5) - fw - 0.04], [L * 0.5 - 0.003, tez(L * 0.5) - fw - 0.04]], dz, 0, COL.line))
+    if (i === 0) {
+      // decals: a white triangle and a small orange one near the root
+      parts.push(deckSlab([[0.07, le0 + 0.2], [0.13, le0 + 0.2], [0.1, le0 + 0.14]], dz, 0, COL.white))
+      parts.push(deckSlab([[0.16, te0 - 0.2], [0.22, te0 - 0.2], [0.19, te0 - 0.26]], dz, 0, COL.orange))
+    }
+  } else {
+    // swept orange tip fin: a flag with its trailing point aft
+    const [tx, tz] = W.tipPoint
+    const outline: Pt[] = [[0, le0], [L, le1], [tx, tz], [0, te0]]
+    parts.push(deckSlab(outline, T, BEVEL, COL.orange))
+    const dz = T + 0.0024
+    parts.push(deckSlab(strip(0.004, le0, L, le1, 0.0, 0.016), dz, 0, COL.white))
+    parts.push(deckSlab([[0.03, te0 - 0.05], [0.12, te0 + 0.03], [0.07, te0 - 0.12]], dz, 0, COL.navyDark))
+    parts.push(deckSlab([[0.17, tz - 0.12], [tx - 0.02, tz - 0.02], [tx - 0.04, tz - 0.2]], dz, 0, COL.navyDark))
+  }
+  return merge(parts)
+}
+
+/**
+ * Builds the glider hierarchy: the navy armoured backpack with its two thruster pylons and the tow mount, the control sticks, and two wings
+ * of three rigid panels each (inner on the humerus, outer on the forearm, orange tip fin on the hand). Built once.
+ */
 export function buildGlider(): GliderModel {
   const W = config.glider.wing
+  const R = config.glider.render
   const root = new Group()
   root.name = 'glider'
-  /** spine plate, ridge, standoffs and cable mount: flattens into the body under the dive cover */
-  const hull = new Group()
+  const hull = new Group() // pack, pylons, mount
   root.add(hull)
-  const fillets: { mesh: Mesh; y: number }[] = []
 
-  // ---- spine plate with a raised ridge, cyan line, harness standoffs
-  const spineOutline: [number, number][] = [
-    [0.05, 0.62], [0.1, 0.42], [0.1, -0.05], [0.05, -0.28], [-0.05, -0.28], [-0.1, -0.05], [-0.1, 0.42], [-0.05, 0.62],
-  ]
-  const spine = new Mesh(flatPlate(spineOutline, 0.02, 0.004), mats.plate)
-  spine.position.y = SPINE_Y
-  hull.add(spine)
-  const spineTop = SPINE_Y + 0.01 + 0.004
-  const ridgeOutline: [number, number][] = [
-    [0.03, 0.5], [0.055, 0.35], [0.055, -0.05], [0.03, -0.2], [-0.03, -0.2], [-0.055, -0.05], [-0.055, 0.35], [-0.03, 0.5],
-  ]
-  const ridge = new Mesh(flatPlate(ridgeOutline, 0.022, 0.004, 'gun', 1.25), mats.plate)
-  ridge.position.y = spineTop + 0.011
-  hull.add(ridge)
-  const ridgeTop = spineTop + 0.022 + 0.004
-  const ridgeLine = new Mesh(new BoxGeometry(0.009, 0.004, 0.66), mats.cyan)
-  ridgeLine.position.set(0, ridgeTop + 0.001, -0.15)
-  hull.add(ridgeLine)
-  const standoff = new BoxGeometry(0.03, 0.07, 0.04)
-  for (const sx of [-0.06, 0.06])
-    for (const z of [-0.4, 0.02]) {
-      const m = new Mesh(standoff, mats.gunmetal)
-      m.position.set(sx, SPINE_Y - 0.045, z)
-      hull.add(m)
-    }
+  // ---- backpack: a faceted navy spine armour that tapers toward the hips (forward = +f in the outlines)
+  const packParts: BufferGeometry[] = []
+  const layer = (pts: Pt[], y0: number, h: number, color = COL.navy) => {
+    const g = topPlate(pts, h, 0.004, color)
+    g.translate(0, y0, 0)
+    packParts.push(g)
+  }
+  layer([[0.07, 0.62], [0.13, 0.46], [0.13, 0.12], [0.1, -0.08], [0.06, -0.3], [-0.06, -0.3], [-0.1, -0.08], [-0.13, 0.12], [-0.13, 0.46], [-0.07, 0.62]], SPINE_Y, 0.05)
+  layer([[0.05, 0.5], [0.095, 0.38], [0.095, 0.02], [0.055, -0.2], [-0.055, -0.2], [-0.095, 0.02], [-0.095, 0.38], [-0.05, 0.5]], SPINE_Y + 0.05, 0.042, COL.navyLight)
+  layer([[0.026, 0.42], [0.042, 0.3], [0.042, -0.04], [0.022, -0.16], [-0.022, -0.16], [-0.042, -0.04], [-0.042, 0.3], [-0.026, 0.42]], SPINE_Y + 0.092, 0.03)
+  const packTop = SPINE_Y + 0.122
+  // orange centre seam and two side seams on the pack
+  packParts.push(topPlate([[0.006, 0.38], [-0.006, 0.38], [-0.006, -0.12], [0.006, -0.12]], 0.003, 0, COL.orange).translate(0, packTop, 0))
+  for (const sx of [-1, 1]) {
+    packParts.push(topPlate([[sx * 0.092, 0.34], [sx * 0.098, 0.34], [sx * 0.098, 0.02], [sx * 0.092, 0.02]], 0.003, 0, COL.orange).translate(0, SPINE_Y + 0.093, 0))
+  }
+  hull.add(new Mesh(merge(packParts), mats.panel))
 
-  // ---- top cable mount (red block + ring), ring centre = config.rider.mountPoint
+  // thruster pylons running down the back with a dark nozzle (and a small orange glow) at the end
+  const pylonGeo = new BoxGeometry(0.034, 0.038, 0.62)
+  const nozzleGeo = new CylinderGeometry(0.024, 0.016, 0.08, 6).rotateX(Math.PI / 2) // wide end aft
+  const glowGeo = new CylinderGeometry(0.014, 0.014, 0.004, 6).rotateX(Math.PI / 2)
+  for (const sx of [-1, 1]) {
+    const pylon = new Mesh(pylonGeo, mats.gunmetal)
+    pylon.position.set(sx * 0.075, SPINE_Y + 0.07, 0.15)
+    hull.add(pylon)
+    const nozzle = new Mesh(nozzleGeo, mats.webbing)
+    nozzle.position.set(sx * 0.075, SPINE_Y + 0.07, 0.5)
+    hull.add(nozzle)
+    const glow = new Mesh(glowGeo, mats.nozzleGlow)
+    glow.position.set(sx * 0.075, SPINE_Y + 0.07, 0.542)
+    hull.add(glow)
+  }
+
+  // ---- top cable mount (base + tower + orange ring), ring centre = config.rider.mountPoint
   const mp = config.rider.mountPoint
-  const base = new Mesh(new BoxGeometry(0.12, 0.02, 0.14), mats.gunmetal)
-  base.position.set(mp[0], ridgeTop + 0.01, mp[2])
+  const base = new Mesh(new BoxGeometry(0.1, 0.02, 0.14), mats.gunmetal)
+  base.position.set(mp[0], packTop + 0.01, mp[2])
   hull.add(base)
-  const blockBottom = ridgeTop + 0.02
+  const blockBottom = packTop + 0.02
   const blockTop = mp[1] - 0.045
-  const block = new Mesh(new BoxGeometry(0.07, Math.max(0.02, blockTop - blockBottom), 0.09), mats.red)
+  const block = new Mesh(new BoxGeometry(0.05, Math.max(0.02, blockTop - blockBottom), 0.07), mats.gunmetal)
   block.position.set(mp[0], (blockBottom + blockTop) / 2, mp[2])
   hull.add(block)
-  const ring = new Mesh(new TorusGeometry(0.035, 0.01, 8, 18), mats.red)
+  const ring = new Mesh(new TorusGeometry(0.035, 0.01, 6, 14), mats.orange)
   ring.position.set(mp[0], mp[1], mp[2])
   hull.add(ring)
 
-  // ---- wings: mechanical bone arm (humerus, forearm, hand) with feather plates
-  const boneLen = [W.humerus, W.forearm, W.hand]
-  const sets = W.sets
-  const knuckleGeo = new SphereGeometry(0.042, 10, 8)
-  const ringGeo = new TorusGeometry(0.05, 0.007, 6, 18).rotateX(Math.PI / 2) // hinge axis = bone normal (Y)
-  const boneGeo = boneLen.map((l) => new CylinderGeometry(0.024, 0.03, l, 6).rotateZ(Math.PI / 2).translate(l / 2, 0, 0))
-  const fairingGeo = boneLen.map((l) => flatPlate([[0.0, 0.0], [l, 0.0], [l * 0.985, 0.05], [0.02 * l, 0.058]], 0.018, 0.004, 'armor'))
-  const sliverGeo = new BoxGeometry(0.018, 0.004, 0.05)
-  const capGeo = new SphereGeometry(0.03, 8, 6)
-
-  const feathers: FeatherRef[] = []
+  // ---- wings: three rigid panels per side, hinged on their chord-wise edges
+  const span = [W.humerus, W.forearm, W.hand]
+  const panelGeo = [0, 1, 2].map(panelGeometry)
+  const blockGeo = new BoxGeometry(0.07, 0.014, 0.1)
+  const pin = R.pin
   const tips: Object3D[] = []
-  const sideScal: { scal: { obj: Object3D; x: number }[][]; boneGs: Group[]; shoulder: Group }[] = []
-  const sideJoints: Group[][] = [] // per side: [shoulder, elbow, wrist]
+  const sides: { shoulder: Group; elbow: Group; wrist: Group }[] = []
 
   for (const s of [1, -1]) {
     const side = new Group()
@@ -120,131 +170,57 @@ export function buildGlider(): GliderModel {
     side.name = 'wing'
     root.add(side)
 
-    // wing-root fillet under the feathers (stays put in every pose)
-    const fillet = new Mesh(flatPlate(W.fillet, 0.02, 0.004, 'armor'), mats.armor)
-    fillet.position.y = SPINE_Y - 0.012
-    side.add(fillet)
-    fillets.push({ mesh: fillet, y: fillet.position.y })
-
-    // shoulder bracket from the spine edge to the shoulder joint
-    const bracket = new Mesh(new BoxGeometry(0.1, 0.05, 0.14), mats.gunmetal)
-    bracket.position.set(W.root[0] - 0.03, W.root[1] - 0.005, W.root[2])
-    side.add(bracket)
-
     const shoulder = new Group()
     shoulder.position.set(W.root[0], W.root[1], W.root[2])
     side.add(shoulder)
-    const jg: Group[] = [shoulder]
-    const scal: { obj: Object3D; x: number }[][] = [[], [], []] // parts that slide along a bone when it telescopes
-    const boneGs: Group[] = []
-    let parent = shoulder
-    for (let b = 0; b < 3; b++) {
-      if (b > 0) {
-        const g = new Group()
-        g.position.x = boneLen[b - 1]
-        scal[b - 1].push({ obj: g, x: boneLen[b - 1] })
-        parent.add(g)
-        parent = g
-        jg.push(g)
-      }
-      // knuckle + glowing joint ring ("gap joint")
-      parent.add(new Mesh(knuckleGeo, mats.gunmetalSmooth), new Mesh(ringGeo, mats.cyan))
-      // bone, armored leading edge, cyan glow lines
-      const boneG = new Group() // bone mesh + fairing + glow lines: stretches along +X when the bone telescopes
-      parent.add(boneG)
-      boneGs.push(boneG)
-      boneG.add(new Mesh(boneGeo[b], mats.gunmetal))
-      const fairing = new Mesh(fairingGeo[b], mats.armor)
-      fairing.position.set(0, 0.002, -0.02)
-      fairing.rotation.y = 0
-      boneG.add(fairing)
-      const topLine = new Mesh(unitStripX, mats.cyan)
-      topLine.scale.x = boneLen[b] * 0.86
-      topLine.position.set(boneLen[b] * 0.5, 0.029, 0)
-      boneG.add(topLine)
-      const leLine = new Mesh(unitStripX, mats.cyan)
-      leLine.scale.x = boneLen[b] * 0.9
-      leLine.position.set(boneLen[b] * 0.5, 0.012, -0.073)
-      boneG.add(leLine)
-      if (b === 2) {
-        const cap = new Mesh(capGeo, mats.gunmetalSmooth)
-        cap.position.x = boneLen[2]
-        parent.add(cap)
-        tips.push(cap)
-        scal[2].push({ obj: cap, x: boneLen[2] })
-      }
-    }
-    // feathers
-    sets.forEach((st, si) => {
-      const bone = jg[st.bone]
-      for (let i = 0; i < st.n; i++) {
-        const f = st.n === 1 ? 0 : i / (st.n - 1)
-        const len = st.len0 + (st.len1 - st.len0) * f
-        const x = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * f)
-        const fg = new Group()
-        fg.position.set(x, st.layer + FEATHER_STEP * i, 0.012)
-        const inner = new Group()
-        fg.add(inner)
-        const rg = new Group() // plate-normal offset for the louver stack (dive only)
-        inner.add(rg)
-        const plate = new Mesh(featherGeometry(st.width, len), mats.armor)
-        rg.add(plate)
-        // cyan underside glow inset toward the trailing edge
-        const strip = new Mesh(unitStripZ, mats.cyan)
-        strip.scale.z = len * 0.66
-        strip.position.set(st.width * 0.5, -(FEATHER_DEPTH / 2 + 0.0045), len * 0.4)
-        rg.add(strip)
-        bone.add(fg)
-        scal[st.bone].push({ obj: fg, x })
-        feathers.push({
-          group: fg,
-          inner,
-          rg,
-          idx: i,
-          dRoll: config.glider.dive.diveRoll[si] * DEG,
-          ls: config.glider.dive.lenScale[si],
-          closed: (st.closed0 + (st.closed1 - st.closed0) * f) * DEG,
-          open: (st.open0 + (st.open1 - st.open0) * f) * DEG,
-          dive: (config.glider.dive.sets[si].dive0 + (config.glider.dive.sets[si].dive1 - config.glider.dive.sets[si].dive0) * f) * DEG,
-          bone: st.bone,
-          ws: config.glider.dive.widthScale[si],
-          u: featherU(si, i, st.n, sets.length),
-        })
-        // small energy sliver at the feather root, between roots
-        if (i < st.n - 1) {
-          const sl = new Mesh(sliverGeo, mats.cyan)
-          const xm = boneLen[st.bone] * (st.t0 + (st.t1 - st.t0) * ((i + 0.5) / (st.n - 1)))
-          sl.position.set(xm, -0.03, 0.045)
-          bone.add(sl)
-          scal[st.bone].push({ obj: sl, x: xm })
-        }
-      }
-    })
-    sideJoints.push(jg)
-    sideScal.push({ scal, boneGs, shoulder })
+    const elbow = new Group()
+    elbow.position.set(span[0], pin[0], 0)
+    shoulder.add(elbow)
+    const wrist = new Group()
+    wrist.position.set(span[1], -pin[1], 0)
+    elbow.add(wrist)
+
+    const m0 = new Mesh(panelGeo[0], mats.panel)
+    shoulder.add(m0)
+    const m1 = new Mesh(panelGeo[1], mats.panel)
+    m1.position.y = -pin[0]
+    elbow.add(m1)
+    const m2 = new Mesh(panelGeo[2], mats.panel)
+    m2.position.y = pin[1]
+    wrist.add(m2)
+
+    // flat compact hinge blocks on the underside of each hinge, and the root block at the shoulder
+    const rootBlock = new Mesh(blockGeo, mats.gunmetal)
+    rootBlock.position.set(-0.01, -0.02, 0.3)
+    rootBlock.scale.set(1.3, 1, 3)
+    shoulder.add(rootBlock)
+    const b1 = new Mesh(blockGeo, mats.gunmetal)
+    b1.position.set(span[0], -0.02, 0.47)
+    shoulder.add(b1)
+    const b2 = new Mesh(blockGeo, mats.gunmetal)
+    b2.position.set(span[1], -pin[0] - 0.02, 0.64)
+    b2.scale.set(1, 1, 0.9)
+    elbow.add(b2)
+
+    // wing-tip anchor on the tip fin, at the middle of its outer edge
+    const tip = new Object3D()
+    tip.position.set(span[2] * 0.98, pin[1], (W.le[3] + W.tipPoint[1]) / 2)
+    wrist.add(tip)
+    tips.push(tip)
+    sides.push({ shoulder, elbow, wrist })
   }
 
   // ---- control sticks: spine front -> grips, recomputed every frame
-  const stickGeo = new CylinderGeometry(0.011, 0.011, 1, 8)
-  const gripGeo = new CylinderGeometry(0.024, 0.024, 0.11, 10)
-  const ballGeo = new SphereGeometry(0.026, 10, 8)
+  const stickGeo = new CylinderGeometry(0.011, 0.011, 1, 6)
+  const gripGeo = new CylinderGeometry(0.024, 0.024, 0.11, 8)
+  const ballGeo = new BoxGeometry(0.04, 0.04, 0.04)
   const sticks = [-1, 1].map((s) => {
     const rod = new Mesh(stickGeo, mats.gunmetal)
-    const grip = new Mesh(gripGeo, mats.redSmooth)
-    const ball = new Mesh(ballGeo, mats.red)
+    const grip = new Mesh(gripGeo, mats.orangeSmooth)
+    const ball = new Mesh(ballGeo, mats.orange)
     ball.position.set(s * STICK_ROOT_X, SPINE_Y + 0.01, STICK_ROOT_Z)
     root.add(rod, grip, ball)
     return { rod, grip, ball, root: ball.position }
-  })
-
-  // hydrojet slits: two short cyan strips at the rear of the cover pointing aft, only while the dive is locked in
-  const jetGeo = new BoxGeometry(0.014, 0.01, 1).translate(0, 0, 0.5)
-  const jets = [-1, 1].map((sx) => {
-    const m = new Mesh(jetGeo, mats.cyan)
-    m.position.set(sx * 0.07, 0.15, 0.04)
-    m.visible = false
-    root.add(m)
-    return m
   })
 
   const pose = makeWingPose()
@@ -252,54 +228,26 @@ export function buildGlider(): GliderModel {
   const _q = new Quaternion()
 
   function update(rider: RiderState) {
-    computeWingPose(rider.fold, pose, rider.dive)
-    for (const jg of sideJoints) {
-      jg[0].quaternion.copy(pose.shoulder)
-      jg[1].quaternion.copy(pose.elbow)
-      jg[2].quaternion.copy(pose.wrist)
-    }
-    // dive-only rail slide of the shoulder and telescoping of each bone (identity at dive 0)
+    // a stowed wing that has to dive (boat under water, rider on the deck) unfolds first, so the panels never swing through the body
+    const fold = rider.dive > 0 ? rider.fold + (1 - rider.fold) * smooth(rider.dive / 0.3) : rider.fold
+    computeRenderWingPose(fold, pose, rider.dive)
     const D = config.glider.dive
     const sb = rider.dive > 0 ? diveBlend(rider.dive, D.shoulder) : 0
-    for (const sd of sideScal) {
-      sd.shoulder.position.set(
-        W.root[0] + (D.slide[0] - W.root[0]) * sb,
-        W.root[1] + (D.slide[1] - W.root[1]) * sb,
-        W.root[2] + (D.slide[2] - W.root[2]) * sb,
-      )
-      for (let b = 0; b < 3; b++) {
-        const bb = rider.dive > 0 ? diveBlend(rider.dive, b === 0 ? D.shoulder : b === 1 ? D.elbow : D.wrist) : 0
-        const k = 1 + (D.boneScale[b] - 1) * bb
-        sd.boneGs[b].scale.x = k
-        for (const it of sd.scal[b]) it.obj.position.x = it.x * k
+    // shoulder position: the packed slab sits on top of the pack (left a little higher), slides to the open root, then to the dive ridge
+    const open = smooth(fold / config.glider.fold.displayFold)
+    // the slide forward to the open root waits until the panels have swung off the tow ring (they never reach forward of the shoulder)
+    const openZ = smooth((fold - 0.1) / (config.glider.fold.displayFold - 0.1))
+    sides.forEach((sd, si) => {
+      sd.shoulder.quaternion.copy(pose.shoulder)
+      sd.elbow.quaternion.copy(pose.elbow)
+      sd.wrist.quaternion.copy(pose.wrist)
+      const pk = R.packedShoulder[si]
+      for (let a = 0; a < 3; a++) {
+        const v = pk[a] + (W.root[a] - pk[a]) * (a === 2 ? openZ : open)
+        sd.shoulder.position.setComponent(a, v + (D.slide[a] - v) * sb)
       }
-    }
-    for (let i = 0; i < feathers.length; i++) {
-      const f = feathers[i]
-      const sp = featherSpread(rider.fold, f.u)
-      let a = f.closed + (f.open - f.closed) * sp
-      if (rider.dive > 0) a += (f.dive - a) * featherDiveBlend(rider.dive)
-      f.group.rotation.y = a
-      const fb = rider.dive > 0 ? featherDiveBlend(rider.dive) : 0
-      f.inner.scale.x = 1 + (f.ws - 1) * fb
-      f.inner.scale.z = 1 + (f.ls - 1) * fb
-      f.inner.rotation.z = f.dRoll * fb
-      f.rg.position.y = -config.glider.dive.layerStep * f.idx * fb * (Math.cos(f.dRoll) >= 0 ? 1 : -1)
-    }
+    })
     const e = rider.dive > 0 ? diveEase(rider.dive) : 0
-    const jk = Math.max(0, (rider.dive - 0.8) / 0.2)
-    for (const j of jets) {
-      j.visible = jk > 0
-      j.scale.z = 0.02 + 0.2 * jk
-    }
-    const rt = rider.dive > 0 ? diveRetract(rider.dive) : 0
-    const flat = 1 - config.glider.dive.body.hullFlatten * rt
-    hull.scale.y = flat
-    for (const fl of fillets) {
-      fl.mesh.scale.y = flat
-      fl.mesh.scale.x = rt > 0 ? 1 - 0.8 * rt : 1
-      fl.mesh.position.y = fl.y * flat
-    }
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? rider.gripLeft : rider.gripRight
       const st = sticks[i]

@@ -109,7 +109,7 @@ describe('rider + glider rig', () => {
     }
   })
 
-  it('PACKED standing: wings stand tall behind the back, tops above the head', () => {
+  it('PACKED standing: the wings lie as a slab flat against the pack, top at the shoulder blades', () => {
     posed(rig, r, 0, 0)
     const wing = vertices(rig.glider.root, 'wing')
     // head top = top of the helmet
@@ -123,7 +123,9 @@ describe('rider + glider rig', () => {
     const backPlane = 0.1
     const minZ = Math.min(...wing.map((p) => p.z))
     if (DEBUG) console.log('packed: head top', head.toFixed(2), 'wing top', top.toFixed(2), 'min z', minZ.toFixed(2))
-    expect(top).toBeGreaterThan(head - 0.1)
+    // the folded panels hang from the shoulder blades (slab as in the reference side view), not above the head any more
+    expect(top).toBeGreaterThan(1.15)
+    expect(top).toBeLessThan(head)
     expect(minZ).toBeGreaterThan(backPlane)
   })
 

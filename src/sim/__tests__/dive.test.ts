@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { config } from '../../game/config'
 import { buildRider } from '../../render/riderModel'
-import { computeWingPose, featherSpread, keyQuat, makeWingPose, type JointName } from '../gliderKinematics'
+import { computeRenderWingPose, computeWingPose, featherSpread, keyQuat, makeWingPose, type JointName } from '../gliderKinematics'
 import { RiderState } from '../rider'
 
 const JOINTS: JointName[] = ['shoulder', 'elbow', 'wrist']
@@ -73,10 +73,17 @@ describe('dive pose', () => {
     expect(d.elbow[0]).toBeLessThan(d.wrist[0])
   })
 
-  it('per-set dive arrays match the feather sets', () => {
-    const n = config.glider.wing.sets.length
-    const d = config.glider.dive
-    for (const a of [d.sets, d.widthScale, d.lenScale, d.diveRoll]) expect(a.length).toBe(n)
+  it('render-only wing pose: endpoints are the render keyframes, and the shared physics keyframes are not used for them', () => {
+    const g = config.glider
+    const q = new Quaternion()
+    const p0 = computeRenderWingPose(0)
+    const p1 = computeRenderWingPose(1)
+    const pd = computeRenderWingPose(0.3, makeWingPose(), 1)
+    for (const j of JOINTS) {
+      expect(p0[j].angleTo(keyQuat(g.render.keyPacked, j, q))).toBeLessThan(1e-6)
+      expect(p1[j].angleTo(keyQuat(g.render.keyOpen, j, q))).toBeLessThan(1e-6)
+      expect(pd[j].angleTo(keyQuat(g.keyDive, j, q))).toBeLessThan(1e-6)
+    }
   })
 
   it('feather spread is untouched by dive', () => {

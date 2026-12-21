@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three'
 import { config } from '../game/config'
-import { diveEase, tailSpread } from '../sim/gliderKinematics'
+import { diveEase } from '../sim/gliderKinematics'
 import type { RiderState } from '../sim/rider'
 import { buildEmpennage } from './empennageModel'
 import { buildGlider } from './gliderModel'
@@ -66,21 +66,21 @@ export function buildRider(): RiderRig {
   torso.add(chestMesh)
   chestMesh.userData.body = true
   hips.userData.body = true
-  // white chest / back plate over the dark undersuit
-  const chestPlate = new Mesh(capsule(0.158, 0.34), mats.armorSmooth)
+  // dark armour plate over the charcoal undersuit
+  const chestPlate = new Mesh(capsule(0.158, 0.34), mats.suitArmor)
   chestPlate.scale.set(1.27, 1, 0.88)
   chestPlate.position.y = 0.37
   chestPlate.userData.body = true
   torso.add(chestPlate)
-  const chestDot = new Mesh(new SphereGeometry(0.017, 10, 8), mats.cyan)
+  const chestDot = new Mesh(new SphereGeometry(0.014, 8, 6), mats.orangeSmooth)
   chestDot.position.set(0, 0.45, -0.138)
   torso.add(chestDot)
-  const belt = new Mesh(new TorusGeometry(0.15, 0.014, 6, 24), mats.redSmooth)
+  const belt = new Mesh(new TorusGeometry(0.15, 0.014, 6, 24), mats.webbing)
   belt.rotation.x = Math.PI / 2
   belt.scale.set(1.15, 0.85, 1)
   belt.position.y = 0.06
   torso.add(belt)
-  // red harness straps forming an X on the back
+  // dark harness straps forming an X on the back
   for (const s of [-1, 1]) {
     const pts: Vector3[] = []
     for (let i = 0; i <= 8; i++) {
@@ -89,7 +89,7 @@ export function buildRider(): RiderRig {
       const z = 0.138 * Math.sqrt(Math.max(0.05, 1 - (x / 0.2) ** 2)) + 0.012
       pts.push(new Vector3(x, 0.5 - 0.42 * u, z))
     }
-    const strap = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts), 16, 0.013, 6, false), mats.redSmooth)
+    const strap = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts), 16, 0.013, 6, false), mats.webbing)
     strap.scale.z = 0.5
     torso.add(strap)
   }
@@ -113,12 +113,7 @@ export function buildRider(): RiderRig {
   visor.position.copy(helmet.position)
   head.add(visor)
   helmet.userData.body = true
-  for (const s of [-1, 1]) {
-    const ring = new Mesh(new TorusGeometry(0.045, 0.008, 8, 20).rotateY(Math.PI / 2), mats.cyan)
-    ring.position.set(s * 0.127, 0.13, 0.01)
-    head.add(ring)
-  }
-  const crest = new Mesh(new BoxGeometry(0.012, 0.03, 0.2), mats.redSmooth)
+  const crest = new Mesh(new BoxGeometry(0.012, 0.03, 0.2), mats.orangeSmooth)
   crest.position.set(0, 0.255, 0.01)
   head.add(crest)
 
@@ -129,13 +124,13 @@ export function buildRider(): RiderRig {
   const elbowGeo = new SphereGeometry(0.046, 10, 8)
   const handGeo = new SphereGeometry(0.052, 12, 10)
   const arms = [-1, 1].map((s) => {
-    const sh = new Mesh(shoulderBall, mats.armorSmooth)
+    const sh = new Mesh(shoulderBall, mats.suitArmor)
     sh.scale.set(1.15, 0.85, 1.2)
     sh.position.set(s * (SHOULDER.x + 0.025), SHOULDER.y + 0.02, 0)
     sh.userData.body = true
     torso.add(sh)
     const up = new Mesh(upGeo, mats.suit)
-    const fore = new Mesh(foreGeo, mats.armorSmooth)
+    const fore = new Mesh(foreGeo, mats.suitArmor)
     up.userData.body = fore.userData.body = true
     const elbow = new Mesh(elbowGeo, mats.suit)
     const hand = new Mesh(handGeo, mats.boot)
@@ -149,6 +144,7 @@ export function buildRider(): RiderRig {
   const kneeGeo = new SphereGeometry(0.068, 12, 8)
   const bootGeo = capsule(0.05, 0.27).rotateX(Math.PI / 2)
   const ringGeo = new TorusGeometry(0.056, 0.008, 6, 14).rotateX(Math.PI / 2)
+  const seamGeo = (l: number) => new BoxGeometry(0.008, l, 0.012)
   const legs = [-1, 1].map((s) => {
     const hip = new Group()
     hip.rotation.order = 'ZXY'
@@ -161,10 +157,10 @@ export function buildRider(): RiderRig {
     const knee = new Group()
     knee.position.y = -L_THIGH
     hip.add(knee)
-    const kneeCap = new Mesh(kneeGeo, mats.armorSmooth)
+    const kneeCap = new Mesh(kneeGeo, mats.suitArmor)
     kneeCap.scale.set(1, 1, 1.1)
     knee.add(kneeCap)
-    const shin = new Mesh(shinGeo, mats.armorSmooth)
+    const shin = new Mesh(shinGeo, mats.suit)
     shin.userData.body = true
     shin.position.y = -L_SHIN / 2
     knee.add(shin)
@@ -175,9 +171,18 @@ export function buildRider(): RiderRig {
     boot.scale.set(1, 0.85, 1)
     boot.position.set(0, -0.04, -0.05)
     ankle.add(boot)
-    ankle.add(new Mesh(ringGeo, mats.redSmooth))
+    ankle.add(new Mesh(ringGeo, mats.orangeSmooth))
+    // thin orange seams down the outside of the thigh and the shin
+    const seamT = new Mesh(seamGeo(L_THIGH * 0.85), mats.orange)
+    seamT.position.set(s * 0.0695, -L_THIGH / 2, 0)
+    hip.add(seamT)
+    const seamS = new Mesh(seamGeo(L_SHIN * 0.85), mats.orange)
+    seamS.position.set(s * 0.0545, -L_SHIN / 2, 0)
+    knee.add(seamS)
+    // jet-wingsuit tail: rides on the shin frame (it does not follow the foot pitch), origin at the ankle
     const tail = buildEmpennage(s > 0 ? 1 : -1)
-    ankle.add(tail.root)
+    tail.root.position.y = -L_SHIN
+    knee.add(tail.root)
     return { s, hip, knee, ankle, tail }
   })
 
@@ -211,13 +216,12 @@ export function buildRider(): RiderRig {
     const de = r.dive > 0 ? diveEase(r.dive) : 0
     const swing = r.lean * c.maxLegSwingDeg * DEG * (1 - de)
     const legX = MathUtils.lerp(HIP_X, config.glider.dive.body.legX, de)
-    const tSpread = tailSpread(r.fold)
     for (const l of legs) {
       l.hip.position.x = l.s * legX
       l.hip.rotation.set(a1, 0, swing)
       l.knee.rotation.x = -kb
       l.ankle.rotation.x = -pe * 1.1
-      l.tail.update(tSpread, r.flapAngle(l.s), r.dive)
+      l.tail.update(r.flapAngle(l.s))
     }
 
     leanG.rotation.set(-r.bodyLeanFwd * pm, 0, -r.bodyLeanSide * pm)
@@ -242,7 +246,7 @@ export function buildRider(): RiderRig {
       _dir.normalize()
       const al = (L_UP * L_UP - L_FORE * L_FORE + d * d) / (2 * d)
       const h = Math.sqrt(Math.max(0, L_UP * L_UP - al * al))
-      _hint.set(a.s * MathUtils.lerp(0.6, 1.0, pe), MathUtils.lerp(-1, 0, pe), MathUtils.lerp(0.3, -0.35, pe))
+      _hint.set(a.s * MathUtils.lerp(0.6, 1.0, pe) * (1 - de), MathUtils.lerp(-1, 0, pe), MathUtils.lerp(0.3, -0.35, pe) - 0.65 * de * pe)
       _hint.addScaledVector(_dir, -_hint.dot(_dir)).normalize()
       _e.copy(_s).addScaledVector(_dir, al).addScaledVector(_hint, h)
       // the hand reaches the grip when in range, else stays on the straightened arm

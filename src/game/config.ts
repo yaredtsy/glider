@@ -328,64 +328,64 @@ export const config = {
       wristY: 0,
       wristZ: 0,
     },
-    /** DIVE keyframe (water-cutting shape), same shape and conventions as keyOpen. Blended in by `rider.dive`.
-     *  Right wing, glider frame (forward -Z, up +Y). Placeholder numbers, tuned from the preview shots. */
+    /** DIVE keyframe (render pose, also blended by the shared computeWingPose for tests): the protective SHIELD, right wing, glider frame.
+     *  Three rigid panels hinged about their chord-wise (local Z) edges, so every joint is a pure Z rotation: inner panel (roof, droops 30 deg
+     *  from the ridge), outer panel (flank wall, ~100 deg from the ridge), tip fin (belly facet, folds under toward the keel). Cross-section:
+     *  a faceted hexagon around the body (see docs/refs/07-dive-front-sketch.png). */
     keyDive: {
-      shoulderX: -6,
-      shoulderY: 12,
-      shoulderZ: 28,
-      elbowX: -8,
-      elbowY: -14,
-      elbowZ: -86,
-      wristX: -6,
-      wristY: 4,
-      wristZ: -57,
+      shoulderX: 0,
+      shoulderY: 0,
+      shoulderZ: -30,
+      elbowX: 0,
+      elbowY: 0,
+      elbowZ: -72,
+      wristX: 0,
+      wristY: 0,
+      wristZ: -70,
     },
-    /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive + the feather / tail dive values below */
+    /** RENDER-ONLY wing keyframes (stage 5a jet-wingsuit). The physics reads keyPacked / keyDisplay / keyOpen above through
+     *  effectiveWingFactor, so those stay as they were; the rigid panels use their own packed and open poses. Same Euler XYZ degrees convention.
+     *  Open: all panels flat in one plane, the sweep is in the panel shapes. Packed: the wing swings to point aft (shoulderY -90), then the
+     *  outer panels accordion back over it (Z hinges at +-180), a slim slab flat against the pack, pointing down when standing. */
+    render: {
+      keyPacked: {
+        shoulderX: 0, shoulderY: -90, shoulderZ: 0,
+        elbowX: 0, elbowY: 0, elbowZ: 179.5,
+        wristX: 0, wristY: 0, wristZ: -179.5,
+      },
+      keyOpen: {
+        shoulderX: 0, shoulderY: 0, shoulderZ: 0,
+        elbowX: 0, elbowY: 0, elbowZ: 0,
+        wristX: 0, wristY: 0, wristZ: 0,
+      },
+      /** shoulder position (glider frame, right wing) when packed, per side [right, left]: the slab sits on top of the pack, aft of the tow ring (z -0.3, the panels never reach forward of the shoulder); the left one a little higher so the two never touch */
+      packedShoulder: [[0.14, 0.37, -0.3], [0.14, 0.45, -0.3]] as [number, number, number][],
+      /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent, one layer (0.024 m) per panel */
+      pin: [0.012, 0.018] as [number, number],
+    },
+    /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive */
     dive: {
       /** seconds for rider.dive to travel 0 -> 1 */
       time: 0.8,
       /** transformer phases: [start, end] of dive (0..1) in which each part moves. Parts barely overlap so each move reads.
-       *  A shoulder swings the humerus up and forward, B forearm rotates down into the wrap, C wrist locks the hands into the prow,
-       *  D feather plates rotate flat and narrow, E tail fins close and the mount retracts. tuck = arms, sticks, legs (runs first, clears the way). */
+       *  shoulder: the roof panels rise and swing down into the ridge, elbow: the flank walls fold down, wrist: the tip fins tuck under the belly.
+       *  tuck = arms, sticks, legs (runs first, clears the way).
+       *  PHYSICS: `feathers` is read by featherDiveBlend, which the glider uses for its dive-plane area. Do not move it. */
       shoulder: [0.1, 0.35] as [number, number],
       elbow: [0.3, 0.55] as [number, number],
       wrist: [0.5, 0.7] as [number, number],
       feathers: [0.0, 0.4] as [number, number],
-      tail: [0.85, 1.0] as [number, number],
       tuck: [0.0, 0.15] as [number, number],
-      retract: [0.85, 1.0] as [number, number],
-      /** shoulder rail: where the shoulder joint slides to at dive = 1 (glider frame, right wing): near the spine, above the back, behind the helmet */
-      slide: [0.06, 0.38, -0.4] as [number, number, number],
-      /** telescoping of each bone's length at dive = 1 (humerus, forearm, hand), so the bracket matches the front sketch */
-      boneScale: [0.59, 0.63, 1.27] as number[],
+      /** shoulder rail: where the shoulder joint slides to at dive = 1 (glider frame, right wing): the ridge, above the back, with the leading edge ahead of the helmet */
+      slide: [0.03, 0.46, -1.0] as [number, number, number],
       /** snap-lock overshoot at the end of each phase (fraction of the travel), the part clicks into place */
       overshoot: 0.08,
-      /** feather fan angle (deg, same meaning as closed / open on the sets) at dive = 1, per wing.sets entry (feather 0 .. last) */
-      sets: [
-        { dive0: -15, dive1: -7 },
-        { dive0: 5, dive1: 14 },
-        { dive0: 4, dive1: 12 },
-      ] as { dive0: number; dive1: number }[],
-      /** ankle tail plates at dive = 1: roll about the leg axis (deg, 90 = flat against the calf, 0 = standing out),
-       *  sweep (deg, + toward the knee), fan offset per plate (deg), anhedral (deg), fin roll (deg) and fin cant (deg) */
-      tailPose: { plateRoll: 90, sweep: -75, fan: 0, anhedral: 0, finRoll: 0, finCant: 0, plateX: -0.065 },
-      /** feather plate width multiplier at dive = 1 per set (narrower plates leave visible gaps, skeleton look) */
-      widthScale: [0.7, 0.45, 0.5] as number[],
-      /** plate length multiplier at dive = 1 per set (ribs are shorter so they wrap the body without meeting) */
-      lenScale: [1.5, 1.0, 1.2] as number[],
-      /** extra roll (deg) of each plate about its own long axis at dive = 1 per set: tilts the shingles */
-      diveRoll: [0, 0, 0] as number[],
-      /** dive-only offset (m) per plate index along the plate normal, so the plate nearer the front sits on top (louver stack) */
-      layerStep: 0.012,
       /** body tuck at dive = 1 (all blended by eased dive, 0 = exactly the flying body) */
       body: {
         /** hip x (m) of each leg, normally 0.095: legs together */
         legX: 0.075,
         /** grip targets (glider frame, left then right) the hands tuck to along the flanks */
         gripTuck: [[-0.15, 0.0, -0.2], [0.15, 0.0, -0.2]] as [number, number, number][],
-        /** fraction of its height the spine plate, ridge, mount and fillets flatten to (retract under the cover) */
-        hullFlatten: 0.85,
       },
     },
     fold: {
@@ -405,38 +405,30 @@ export const config = {
       tailLag: 0.12,
     },
     wing: {
-      /** shoulder joint position (right side) in the glider frame, on the spine at the shoulder blades */
-      root: [0.14, 0.2, -0.45] as [number, number, number],
-      humerus: 0.45,
-      forearm: 0.5,
-      hand: 0.4,
+      /** shoulder joint position (right side) in the glider frame: the leading-edge root of the wing, beside the pack */
+      root: [0.14, 0.2, -0.5] as [number, number, number],
+      /** panel spans (m): inner panel on the humerus, outer panel on the forearm, tip fin on the hand. Open span = 2 (root x + sum) = 2.64 m */
+      humerus: 0.44,
+      forearm: 0.48,
+      hand: 0.26,
       /**
-       * Feather sets. Feather i of n sits at bone fraction t0..t1, length len0..len1, with fan angle
-       * (deg about the bone normal, 0 = perpendicular to the bone, 90 = along the bone toward the tip)
-       * closed0..closed1 and open0..open1. Open angle 27 = pointing straight aft for a 27 deg sweep.
+       * PHYSICS ONLY: feather sets. The wing has no feathers any more, but `effectiveWingFactor` (the lift area vs fold) still reads these
+       * numbers, so they must not change. Nothing renders them.
        */
       sets: [
         { name: 'coverts', bone: 0, n: 4, t0: 0.12, t1: 0.85, len0: 0.3, len1: 0.3, width: 0.1, layer: 0.034, closed0: 76, closed1: 70, open0: 27, open1: 27 },
         { name: 'secondaries', bone: 1, n: 6, t0: 0.04, t1: 0.94, len0: 0.7, len1: 0.5, width: 0.14, layer: 0.0, closed0: 80, closed1: 88, open0: -12, open1: 24 },
         { name: 'primaries', bone: 2, n: 6, t0: 0.06, t1: 0.7, len0: 0.52, len1: 0.3, width: 0.14, layer: -0.026, closed0: 80, closed1: 88, open0: 12, open1: 17 },
       ],
-      /** wing-root fillet plate (glider frame x, forward) under the feathers, fills the gap to the spine */
-      fillet: [[0.1, 0.5], [0.34, 0.4], [0.46, 0.2], [0.4, -0.12], [0.26, -0.26], [0.1, -0.3]] as [number, number][],
-    },
-    /** empennage on each ankle */
-    tail: {
-      /** stabilizer plates: [length, width] */
-      plates: [[0.44, 0.1], [0.37, 0.09], [0.3, 0.08]] as [number, number][],
-      /** sweep (deg, + = along the calf toward the knee) closed / open, and the fan offset per plate when open */
-      sweepClosedDeg: 90,
-      sweepOpenDeg: -38,
-      fanDeg: 13,
-      anhedralDeg: 8,
-      finLength: 0.2,
-      finWidth: 0.08,
-      finCantDeg: 22,
-      flapLength: 0.3,
-      flapWidth: 0.07,
+      /**
+       * Panel planform, open pose, wing-plane coordinates relative to the shoulder (x outward, z aft). One entry per node: the shoulder root,
+       * the elbow hinge, the wrist hinge, the tip. `le` / `te` are the leading and trailing edge z at that node. The hinge lines are the
+       * straight edges x = const between the nodes. Leading-edge sweep: ~25 deg inner, ~33 deg outer and tip fin.
+       */
+      le: [0, 0.2, 0.5, 0.69] as number[],
+      te: [0.74, 0.74, 0.78, 0.83] as number[],
+      /** tip fin trailing point (x relative to the wrist hinge, z) */
+      tipPoint: [0.23, 0.99] as [number, number],
     },
     /** UNDER WATER (stage 3, dive mode): the glider forces when the rider is in the dive pose. Every term is gated by the dive pose
      *  (`gateStart`..`foldedDive` of rider.dive), so an open wing behaves exactly as before. */

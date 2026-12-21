@@ -1,7 +1,7 @@
 import { Euler, Quaternion, Vector3 } from 'three'
 import { config } from '../game/config'
 
-/** Joint rotations of one (right) wing. Bone axis +X, feather plane XZ, normal +Y. */
+/** Joint rotations of one (right) wing. Bone axis +X, panel plane XZ, normal +Y. */
 export interface WingPose {
   /** glider frame -> humerus frame */
   shoulder: Quaternion
@@ -92,10 +92,34 @@ export function diveEase(dive: number): number {
   return smooth(clamp01((dive - t[0]) / (t[1] - t[0])))
 }
 
-/** Eased 0..1 for the mount / spine retract. */
-export function diveRetract(dive: number): number {
-  const r = config.glider.dive.retract
-  return smooth(clamp01((dive - r[0]) / (r[1] - r[0])))
+/**
+ * RENDER-ONLY wing pose of the rigid-panel jet wing: same stagger, display pause and snap-lock as computeWingPose, but between
+ * `config.glider.render.keyPacked` and `keyOpen` (the shared keyframes stay as they are, the physics reads them through
+ * effectiveWingFactor). `dive` blends each joint toward keyDive with the dive phases.
+ */
+const _rk = { packed: new Quaternion(), open: new Quaternion(), mid: new Quaternion() }
+function renderJointQuat(joint: JointName, fold: number, delay: number, window: number, out: Quaternion, dive: number) {
+  const f = config.glider.fold
+  const g = config.glider
+  const x = clamp01((fold - delay) / window)
+  const { seg, s } = segmentInto(x, f.displayFold, f.overshoot)
+  keyQuat(g.render.keyPacked, joint, _rk.packed)
+  keyQuat(g.render.keyOpen, joint, _rk.open)
+  _rk.mid.slerpQuaternions(_rk.packed, _rk.open, 0.5)
+  if (seg === 0) out.slerpQuaternions(_rk.packed, _rk.mid, s)
+  else out.slerpQuaternions(_rk.mid, _rk.open, s)
+  if (dive > 0) out.slerp(keyQuat(g.keyDive, joint, _qb), diveBlend(dive, g.dive[joint]))
+  return out
+}
+
+export function computeRenderWingPose(fold: number, out: WingPose = makeWingPose(), dive = 0): WingPose {
+  const f = config.glider.fold
+  const x = clamp01(fold)
+  const window = Math.max(1e-3, 1 - Math.max(f.shoulderDelay, f.elbowDelay, f.wristDelay))
+  renderJointQuat('shoulder', x, f.shoulderDelay, window, out.shoulder, dive)
+  renderJointQuat('elbow', x, f.elbowDelay, window, out.elbow, dive)
+  renderJointQuat('wrist', x, f.wristDelay, window, out.wrist, dive)
+  return out
 }
 
 /**
@@ -114,6 +138,7 @@ export function computeWingPose(fold: number, out: WingPose = makeWingPose(), di
 }
 
 /**
+ * PHYSICS (via effectiveWingFactor): there are no feathers to render any more, but the lift area still reads this.
  * Feather spread 0 (closed fan) .. 1 (open) for a feather at root-to-tip position u in 0..1.
  * The ripple delays tip-most feathers, so the fan opens in a wave. DISPLAY is only partly fanned.
  */
@@ -128,11 +153,6 @@ export function featherSpread(fold: number, u: number): number {
 export function tailSpread(fold: number): number {
   const lag = config.glider.fold.tailLag
   return smooth((clamp01(fold) - lag) / Math.max(1e-3, 1 - lag))
-}
-
-/** Tail dive blend 0..1 (the tail follows the hand stagger, the last to move). */
-export function tailDiveBlend(dive: number): number {
-  return diveBlend(dive, config.glider.dive.tail)
 }
 
 /** Root-to-tip order u (0..1) of feather i of n in set `setIndex` (humerus, forearm, hand sets in order). */
