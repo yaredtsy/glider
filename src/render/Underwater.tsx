@@ -4,6 +4,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DoubleSide,
   ConeGeometry,
   Euler,
   CylinderGeometry,
@@ -17,9 +18,9 @@ import {
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
-  Points,
   Quaternion,
   ShaderMaterial,
+  Vector2,
   Vector3,
 } from 'three'
 import { config } from '../game/config'
@@ -27,6 +28,7 @@ import { useQuality, type QualityLevel } from '../game/quality'
 import { seabedHeightAt } from '../sim/seabed'
 import { heightAt } from '../sim/waves'
 import { world } from '../sim/world'
+import { updateMotion } from './underwaterMotion'
 import { getSunDirection } from './sun'
 import { uwConfig, uwState } from './underwaterConfig'
 import {
@@ -255,29 +257,47 @@ export function Underwater() {
   const motes = useMemo(() => {
     const n = uwConfig.particles.count[li]
     const g = new BufferGeometry()
-    const seed = new Float32Array(n * 3)
+    const seed = new Float32Array(n * 12)
+    const corner = new Float32Array(n * 8)
+    const index = new Uint32Array(n * 6)
     for (let i = 0; i < n; i++) {
-      seed[i * 3] = hash3(i, 1, 7)
-      seed[i * 3 + 1] = hash3(i, 2, 7)
-      seed[i * 3 + 2] = hash3(i, 3, 7)
+      const sx = hash3(i, 1, 7)
+      const sy = hash3(i, 2, 7)
+      const sz = hash3(i, 3, 7)
+      for (let v = 0; v < 4; v++) {
+        seed.set([sx, sy, sz], (i * 4 + v) * 3)
+        corner.set([v >> 1, (v & 1) * 2 - 1], (i * 4 + v) * 2)
+      }
+      const o = i * 4
+      index.set([o, o + 1, o + 2, o + 1, o + 3, o + 2], i * 6)
     }
-    g.setAttribute('position', new BufferAttribute(new Float32Array(n * 3), 3))
+    g.setAttribute('position', new BufferAttribute(new Float32Array(n * 12), 3))
     g.setAttribute('aSeed', new BufferAttribute(seed, 3))
+    g.setAttribute('aCorner', new BufferAttribute(corner, 2))
+    g.setIndex(new BufferAttribute(index, 1))
+    const m = uwConfig.motion
     const material = new ShaderMaterial({
       uniforms: {
         uCam: { value: new Vector3() },
+        uVel: { value: new Vector3() },
+        uRes: { value: new Vector2(800, 600) },
         uBox: { value: uwConfig.particles.box },
         uTime: { value: 0 },
         uPx: { value: 800 },
+        uStreak: { value: 0 },
+        uMaxLen: { value: m.streakMax },
+        uWidth: { value: m.streakWidth },
         uColor: { value: new Color('#d6fbff') },
         uAmt: { value: 0 },
+        uAlpha: { value: m.alphaLow },
       },
       vertexShader: moteVertexShader,
       fragmentShader: moteFragmentShader,
+      side: DoubleSide,
       transparent: true,
       depthWrite: false,
     })
-    const pts = new Points(g, material)
+    const pts = new Mesh(g, material)
     pts.frustumCulled = false
     pts.visible = false
     return pts
@@ -290,7 +310,7 @@ export function Underwater() {
     [motes],
   )
 
-  useFrame(({ camera, gl }) => {
+  useFrame(({ camera, gl }, delta) => {
     const t = world.time
     const cp = camera.position
     const depth = heightAt(cp.x, cp.z, t) - cp.y
@@ -298,6 +318,7 @@ export function Underwater() {
     uwState.depth = depth
     uwState.amount = amount
     uwState.under = depth > 0
+    updateMotion(camera as PerspectiveCamera, depth > 0 ? amount : 0, Math.min(0.1, delta))
     // a camera skimming the surface (either side) would clip the water in front of it with the 0.2 m near plane and see
     // straight through to the sea floor: pull the near plane in while it is within 0.8 m of the surface
     const near = Math.abs(depth) < 0.8 ? NEAR_SURFACE : NEAR_NORMAL
@@ -347,6 +368,10 @@ export function Underwater() {
     ;(mu.uCam.value as Vector3).copy(cp)
     mu.uTime.value = t
     mu.uAmt.value = amount
+    ;(mu.uVel.value as Vector3).copy(uwState.vel)
+    mu.uStreak.value = uwConfig.motion.streakTime
+    mu.uAlpha.value = uwConfig.motion.alphaLow + (uwConfig.motion.alphaFull - uwConfig.motion.alphaLow) * uwState.fx01
+    gl.getDrawingBufferSize(mu.uRes.value as Vector2)
     mu.uPx.value = gl.domElement.height / (2 * Math.tan((((camera as { fov?: number }).fov ?? 60) * Math.PI) / 360))
   })
 

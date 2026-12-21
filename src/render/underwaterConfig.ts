@@ -1,4 +1,4 @@
-import { Color } from 'three'
+import { Color, Vector3 } from 'three'
 
 /**
  * Render-side tunables for dive mode: the under-water chase camera, the under-water look (fog, sky tint, ceiling) and the
@@ -63,9 +63,47 @@ export const uwConfig = {
     radius: [5, 6, 7] as const,
   },
   particles: {
-    count: [120, 220, 360] as const,
+    count: [160, 300, 480] as const,
     /** side of the box around the camera the motes live in (m) */
     box: 36,
+  },
+
+  // ---- motion effects (speed cues). All scale with the followed body's speed; ~5 m/s barely, ~28 m/s full
+  motion: {
+    /** speed (m/s) at which the cues start and are full; the smoothed speed rate (1/s) */
+    startSpeed: 4,
+    fullSpeed: 28,
+    speedRate: 3.5,
+    /** streaking motes: streak length = speed * streakTime (s), capped at streakMax (m); half width multiplier; peak alpha at low / full speed */
+    streakTime: 0.045,
+    streakMax: 2.4,
+    streakWidth: 0.8,
+    alphaLow: 0.4,
+    alphaFull: 0.75,
+    /** cyan screen-space speed lines: fade in over these speeds (m/s) */
+    linesStart: 11,
+    linesFull: 26,
+    linesAlpha: 0.55,
+    /** camera: extra FOV (deg) at full speed, shake amplitude (rad) at full speed, and the smoothing rate (1/s) */
+    fovAdd: 9,
+    shake: 0.0042,
+    camRate: 3,
+  },
+
+  // ---- bubbles (pooled): pool size at low / medium / high and emission rates (per second at full speed)
+  bubbles: {
+    pool: [350, 700, 1100] as const,
+    nozzleRate: 240,
+    sternRate: 70,
+    tipRate: 110,
+    handRate: 45,
+    glowRate: 55,
+    /** bubble buoyant rise (m/s) */
+    rise: 1.6,
+    /** surface-crossing burst: bubble and spray counts at 12 m/s (scaled by speed), max */
+    burstBubbles: 70,
+    burstSpray: 45,
+    burstMax: 2.2,
   },
 }
 
@@ -79,4 +117,8 @@ export const uwState = {
   under: false,
   /** current under-water fog colour (already blended with depth) */
   color: new Color(uwConfig.fogShallow),
+  /** smoothed speed (m/s) and velocity of the followed body (boat or rider), and 0..1 how strong the speed cues are (0 above water) */
+  speed: 0,
+  vel: new Vector3(),
+  fx01: 0,
 }

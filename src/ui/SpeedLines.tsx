@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { config } from '../game/config'
 import { world } from '../sim/world'
+import { uwState } from '../render/underwaterConfig'
 
 const N = 110
 
@@ -57,7 +58,8 @@ export function SpeedLines() {
       const kmh = Math.max(world.towboat.speed, g.active ? g.airspeed : 0) * 3.6
       let k = (kmh - c.linesStartKmh) / Math.max(1, c.linesFullKmh - c.linesStartKmh)
       k = k < 0 ? 0 : k > 1 ? 1 : k
-      const inten = k * k * (3 - 2 * k) * c.linesAmount
+      // under water the cyan UnderwaterSpeedLines take over
+      const inten = k * k * (3 - 2 * k) * c.linesAmount * (1 - uwState.amount)
       if (inten < 0.01) return
       const cx = w * 0.5
       const cy = h * 0.5

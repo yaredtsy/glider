@@ -117,32 +117,115 @@ export function createFloorUniforms() {
 
 export const moteVertexShader = /* glsl */ `
 attribute vec3 aSeed;
+attribute vec2 aCorner;   // x: 0 head end / 1 tail end, y: -1 / +1 side
 uniform vec3 uCam;
+uniform vec3 uVel;        // velocity of the camera through the water
+uniform vec2 uRes;
 uniform float uBox;
 uniform float uTime;
 uniform float uPx;
+uniform float uStreak;    // seconds of motion drawn as the streak
+uniform float uMaxLen;    // m
+uniform float uWidth;
 varying float vA;
+varying float vAlong;
+varying float vAcross;
+varying float vLen;
+varying float vR;
 void main() {
   vec3 drift = vec3(0.15 * sin(uTime * 0.3 + aSeed.x * 20.0), 0.35 + 0.25 * aSeed.y, 0.12 * cos(uTime * 0.27 + aSeed.z * 20.0));
   vec3 rel = fract(aSeed - uCam / uBox + drift * uTime / uBox) - 0.5;
   vec3 wp = uCam + rel * uBox;
   vec4 mv = viewMatrix * vec4(wp, 1.0);
-  gl_Position = projectionMatrix * mv;
-  float d = max(-mv.z, 0.5);
-  gl_PointSize = clamp((0.05 + 0.06 * aSeed.y) * uPx / d, 1.0, 7.0);
-  // fade near the box faces (the wrap) and in the distance
-  vec3 e = abs(rel) * 2.0;
-  vA = (1.0 - smoothstep(0.7, 1.0, max(e.x, max(e.y, e.z)))) * (1.0 - smoothstep(0.6 * uBox, 0.5 * uBox * 1.7, d));
+  vA = 0.0;
+  if (mv.z > -0.15) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  // the particle moves by -(camera velocity) + drift relative to the camera: its tail is where it was a moment ago
+  vec3 tv = uVel - drift;
+  float L = length(tv);
+  vec3 wt = wp + tv / max(L, 1e-3) * min(L * uStreak, uMaxLen);
+  vec4 vt = viewMatrix * vec4(wt, 1.0);
+  vt.z = min(vt.z, -0.15);
+  vec4 ch = projectionMatrix * mv;
+  vec4 ct = projectionMatrix * vt;
+  vec2 ph = ch.xy / ch.w * uRes * 0.5;
+  vec2 pt = ct.xy / ct.w * uRes * 0.5;
+  vec2 d = pt - ph;
+  float len = length(d);
+  vec2 dir = len > 1e-3 ? d / len : vec2(1.0, 0.0);
+  float dist = -mv.z;
+  float r = clamp((0.025 + 0.03 * aSeed.y) * uPx / dist, 0.5, 3.5) * uWidth;
+  float e = aCorner.x * 2.0 - 1.0;
+  vec2 pp = mix(ph, pt, aCorner.x) + dir * r * e + vec2(-dir.y, dir.x) * r * aCorner.y;
+  float w = mix(ch.w, ct.w, aCorner.x);
+  float z = mix(ch.z / ch.w, ct.z / ct.w, aCorner.x);
+  gl_Position = vec4(pp / (uRes * 0.5) * w, z * w, w);
+  vAlong = mix(-r, len + r, aCorner.x);
+  vAcross = aCorner.y * r;
+  vLen = len;
+  vR = r;
+  vec3 ed = abs(rel) * 2.0;
+  vA = (1.0 - smoothstep(0.7, 1.0, max(ed.x, max(ed.y, ed.z)))) * (1.0 - smoothstep(0.6 * uBox, 0.5 * uBox * 1.7, dist));
 }
 `
 
 export const moteFragmentShader = /* glsl */ `
 uniform vec3 uColor;
 uniform float uAmt;
+uniform float uAlpha;
 varying float vA;
+varying float vAlong;
+varying float vAcross;
+varying float vLen;
+varying float vR;
+void main() {
+  float dx = clamp(vAlong, 0.0, vLen);
+  float dd = length(vec2(vAlong - dx, vAcross));
+  float m = 1.0 - smoothstep(0.35 * vR, vR, dd);
+  float tail = 1.0 - 0.85 * clamp(vAlong / max(vLen, 1.0), 0.0, 1.0);
+  gl_FragColor = vec4(uColor, m * tail * vA * uAmt * uAlpha);
+}
+`
+
+// ------------------------------------------------------------------------------------------------------------------
+// bubbles / spray / glow: one pooled Points object; aData = (size m, alpha, kind 0 bubble | 1 spray | 2 glow)
+// ------------------------------------------------------------------------------------------------------------------
+export const bubbleVertexShader = /* glsl */ `
+attribute vec3 aData;
+uniform float uPx;
+varying float vA;
+varying float vKind;
+void main() {
+  vec4 mv = viewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float d = max(-mv.z, 0.3);
+  gl_PointSize = clamp(aData.x * uPx / d, 1.0, 56.0);
+  vA = aData.y * (1.0 - smoothstep(30.0, 60.0, d));
+  vKind = aData.z;
+}
+`
+
+export const bubbleFragmentShader = /* glsl */ `
+varying float vA;
+varying float vKind;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float m = 1.0 - smoothstep(0.25, 0.5, length(c));
-  gl_FragColor = vec4(uColor, m * vA * uAmt * 0.55);
+  float r = length(c) * 2.0;
+  if (r > 1.0 || vA < 0.003) discard;
+  vec3 col;
+  float a;
+  if (vKind < 0.5) {
+    // bubble: bright rim, faint body, a small highlight
+    float rim = smoothstep(0.55, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r));
+    float hi = 1.0 - smoothstep(0.0, 0.28, length(c - vec2(-0.15, -0.15)));
+    a = (0.12 + 0.75 * rim + 0.5 * hi) * vA;
+    col = vec3(0.86, 0.98, 1.0);
+  } else if (vKind < 1.5) {
+    a = (1.0 - smoothstep(0.35, 1.0, r)) * vA;
+    col = vec3(0.97, 0.99, 1.0);
+  } else {
+    a = pow(1.0 - r, 2.0) * vA;
+    col = vec3(0.35, 0.95, 1.0);
+  }
+  gl_FragColor = vec4(col, a);
 }
 `

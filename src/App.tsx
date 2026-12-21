@@ -18,6 +18,8 @@ import { TowBoatMesh } from './render/TowBoatMesh'
 import { TestKiteMesh } from './render/TestKiteMesh'
 import { WaterFx } from './render/WaterFx'
 import { Underwater } from './render/Underwater'
+import { UnderwaterFx } from './render/UnderwaterFx'
+import { UnderwaterSpeedLines } from './ui/UnderwaterSpeedLines'
 import { UnderwaterDebug } from './render/underwaterDebug'
 import { Hud } from './ui/Hud'
 import { SpeedLines } from './ui/SpeedLines'
@@ -58,9 +60,11 @@ export default function App() {
         <WaterFx />
         <CameraRig mode={cameraMode} />
         <Underwater />
+        <UnderwaterFx />
         <HudUpdater />
       </Canvas>
       <SpeedLines />
+      <UnderwaterSpeedLines />
       <Hud />
       <DebugPanel />
     </>
