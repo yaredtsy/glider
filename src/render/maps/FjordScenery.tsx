@@ -43,7 +43,7 @@ function Hangers() {
     const xb = B.cx + B.towerDx
     const xs: number[] = []
     for (let i = 1; i < 24; i++) xs.push(xa + ((xb - xa) * i) / 24)
-    const m = new InstancedMesh(new BoxGeometry(0.3, 1, 0.3), new MeshStandardMaterial({ color: '#9a3a28', roughness: 0.8 }), xs.length * 2)
+    const m = new InstancedMesh(new BoxGeometry(0.3, 1, 0.3), new MeshStandardMaterial({ color: '#8a939a', roughness: 0.6 }), xs.length * 2)
     const o = new Object3D()
     let k = 0
     for (const s of [-1, 1]) {
@@ -230,7 +230,7 @@ function Waterfall() {
 export function FjordScenery() {
   return (
     <>
-      <ColliderMeshes colliders={BRIDGE_COLLIDERS} color="#b8462f" roughness={0.7} />
+      <ColliderMeshes colliders={BRIDGE_COLLIDERS} color="#9aa3aa" roughness={0.55} />
       <Hangers />
       <ColliderMeshes colliders={ARCH_COLLIDERS} color="#767b80" />
       <Village />

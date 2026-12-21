@@ -143,3 +143,13 @@ parallel after M1.
   draws wireframes (`shots` param `colliders=1`). Tests: `src/sim/__tests__/collide.test.ts` (13).
   Deviations: the boat takes only `spin` (0.15) of the contact torque (full rigid-body response spun the boat 180 deg in a head-on corner hit);
   the glider tests move the glider kinematically through `collideGlider` (plus one world-step test), not a real tow flight; the rope is not collided.
+- **M5 done** (gates). `src/sim/gates.ts` `GateRun` (`world.gates`, stepped in `world.step` after collisions, reset with `world.reset`/`setMap`): ordered gates,
+  only `next` counts; pass = body segment prev -> pos crosses the plane forward (yaw forward = -Z rotated by yaw) inside the w x h rect; 'fly' = glider
+  (active, not crashed), 'boat' = towboat, 'dive' = either, crossing below y = 0. Own previous-position tracking (a re-activated body is re-seeded, segments > 40 m
+  are ignored as teleports). Timer starts at gate 0, stops at the last; `next / running / finished / elapsed`.
+  Render: `src/render/maps/Gates.tsx` (mounted in MapScenery): next = pulsing orange, passed = dim green, later = dim white (dive: dim blue).
+  HUD: `GateHud` ("Gates 3/8", mm:ss.s, "FINISHED t (best b)"); `useHud` gate* fields pushed by HudUpdater; best per map in localStorage (`src/game/bestTimes.ts`, key `towline.best.<id>`).
+  Gates: venice 8, amazon 8 (main river, tributary with a dive gate under the fallen trunk, main again), fjord 7. Tests: `gates.test.ts` (11: pass logic + every gate clear of colliders / ground / sane y),
+  `obstacleFlight.test.ts` (2: towed glider vs a box in its path crashes with `obstacle`, 20 m higher does not).
+  Review fixes: fjord bridge is galvanized grey; the map picker is a small vertical stack under the fps line (no overlap with the banner at 640 px); Amazon under-water fog density -35 %.
+  Venice step cost: 600 steps at full throttle in the canal 0.05 ms/step, same as sea (the collider grid makes the 1,650 colliders free), so no colliders were removed.

@@ -1,5 +1,5 @@
 import { channelTerrain } from './channel'
-import type { Collider, MapDef } from './types'
+import type { Collider, Gate, MapDef } from './types'
 
 /**
  * Amazon River: a ~120 m wide brown river (bed -15 m) meandering ~1.2 km through jungle, three sandbar islands, and a
@@ -211,6 +211,27 @@ export const AMAZON_MAIN = MAIN
 export const AMAZON_TRIB = TRIB
 export const AMAZON_ISLANDS = ISLANDS
 
+// ---------- gates (ordered along the route: main river, tributary with the fallen trunk, main river again) ----------
+function amazonGates(): Gate[] {
+  const out: Gate[] = []
+  const yawOf = (tx: number, tz: number) => Math.atan2(-tx, -tz)
+  const onMain = (s: number, kind: Gate['kind'], y: number, w: number, h: number) => {
+    const p = pointAt(MAIN, s)
+    out.push({ x: p.x, y, z: p.z, yaw: yawOf(p.tx, p.tz), w, h, kind })
+  }
+  onMain(340, 'boat', 1.5, 70, 5) // start
+  onMain(420, 'fly', 14, 50, 12) // under the high branch of a giant tree
+  const tp = pointAt(TRIB, 120)
+  out.push({ x: tp.x, y: 9, z: tp.z, yaw: yawOf(tp.tx, tp.tz), w: 22, h: 10, kind: 'fly' }) // up the tributary
+  out.push({ x: -260, y: -4.5, z: -405, yaw: 0, w: 16, h: 3, kind: 'dive' }) // under the fallen trunk
+  const tq = pointAt(TRIB, 420)
+  out.push({ x: tq.x, y: 9, z: tq.z, yaw: yawOf(tq.tx, tq.tz), w: 22, h: 10, kind: 'fly' }) // out of the tributary
+  onMain(1050, 'fly', 8, 50, 8) // under the low branch
+  onMain(1350, 'fly', 26, 70, 20) // between the emergent giants
+  onMain(1600, 'boat', 1.5, 60, 5) // finish
+  return out
+}
+
 export const amazon: MapDef = {
   id: 'amazon',
   name: 'Amazon River',
@@ -228,9 +249,9 @@ export const amazon: MapDef = {
     seaState: 0.02,
     sunElevationDeg: 68,
     sunAzimuthDeg: 130,
-    underwaterFog: { shallow: '#6b5628', deep: '#2a2010', densityShallow: 0.09, densityDeep: 0.14 },
+    underwaterFog: { shallow: '#6b5628', deep: '#2a2010', densityShallow: 0.058, densityDeep: 0.09 },
   },
   palette: { bed: '#6a5a3a', shore: '#a08b5c', land: '#2f5a2a', rock: '#5b5240' },
   openSea: false,
-  gates: [],
+  gates: amazonGates(),
 }

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { config } from '../game/config'
 import { switchMap } from '../game/maps'
+import { fmtTime } from '../game/bestTimes'
 import { useGame, useHud } from '../game/store'
 import { MAP_IDS, MAPS } from '../sim/maps'
 
@@ -326,7 +327,7 @@ function SpeedWarning() {
 function MapPicker() {
   const mapId = useGame((s) => s.mapId)
   return (
-    <div style={{ ...base, top: 32, left: 14, display: 'flex', gap: 6, alignItems: 'center', pointerEvents: 'auto' }}>
+    <div style={{ ...base, top: 30, left: 14, display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start', pointerEvents: 'auto' }}>
       {MAP_IDS.map((id) => (
         <button
           key={id}
@@ -337,7 +338,9 @@ function MapPicker() {
             ...label,
             fontFamily: FONT,
             cursor: 'pointer',
-            padding: '4px 10px',
+            padding: '1px 7px',
+            fontSize: 9,
+            letterSpacing: '.1em',
             borderRadius: 999,
             border: `1px solid ${id === mapId ? 'rgba(51,214,255,.8)' : 'rgba(255,255,255,.16)'}`,
             color: id === mapId ? '#33d6ff' : '#9bbbd0',
@@ -348,6 +351,32 @@ function MapPicker() {
         </button>
       ))}
       <span style={{ ...label, fontSize: 10, opacity: 0.6 }}>M</span>
+    </div>
+  )
+}
+
+/** Gate counter, run timer and the finish line, top centre under the banner (only on maps with gates). */
+function GateHud() {
+  const total = useHud((s) => s.gateTotal)
+  const passed = useHud((s) => s.gatePassed)
+  const time = useHud((s) => s.gateTime)
+  const done = useHud((s) => s.gateFinished)
+  const best = useHud((s) => s.gateBest)
+  if (total === 0) return null
+  return (
+    <div style={{ ...base, top: 130, left: '50%', transform: 'translateX(-50%)', textAlign: 'center', textShadow: '0 2px 10px rgba(0,0,0,.55)' }}>
+      {done ? (
+        <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: '.1em', color: '#ffd26a' }}>
+          FINISHED {fmtTime(time)}
+          {best > 0 && <span style={{ fontSize: 15, fontWeight: 500, color: '#cfe3f1' }}> (best {fmtTime(best)})</span>}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'baseline', justifyContent: 'center' }}>
+          <span style={{ fontSize: 20, fontWeight: 600, letterSpacing: '.08em', color: '#ffb12e' }}>Gates {passed}/{total}</span>
+          <span style={{ fontSize: 20, fontWeight: 600, color: '#ffffff' }}>{fmtTime(time)}</span>
+          {best > 0 && <span style={{ fontSize: 12, color: '#9bbbd0' }}>best {fmtTime(best)}</span>}
+        </div>
+      )}
     </div>
   )
 }
@@ -396,6 +425,7 @@ export function Hud() {
   return (
     <>
       <MapPicker />
+      <GateHud />
       <div style={{ ...base, top: 10, left: 14, fontSize: 12, letterSpacing: '.06em', color: '#cfe3f1', opacity: 0.75, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
         {fps} FPS · T {t.toFixed(1)} S · SEA {sea.toFixed(2)}
         {paused ? ' · PAUSED' : ''}

@@ -49,6 +49,13 @@ export interface HudState {
   stalled: boolean
   /** why the glider crashed ('' while flying): impact / tumble / wing / obstacle */
   crashReason: string
+  /** gate run (`gateTotal` 0: the map has no gates) */
+  gateTotal: number
+  gatePassed: number
+  gateTime: number
+  gateFinished: boolean
+  /** best time on this map (s, 0 = none) */
+  gateBest: number
   set: (p: Partial<Omit<HudState, 'set'>>) => void
 }
 
@@ -86,6 +93,11 @@ export const useHud = create<HudState>((set) => ({
   stallWarn: false,
   stalled: false,
   crashReason: '',
+  gateTotal: 0,
+  gatePassed: 0,
+  gateTime: 0,
+  gateFinished: false,
+  gateBest: 0,
   set: (p) => set(p),
 }))
 

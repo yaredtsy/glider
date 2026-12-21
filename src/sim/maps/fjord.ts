@@ -1,5 +1,5 @@
 import { channelTerrain } from './channel'
-import type { Collider, MapDef } from './types'
+import type { Collider, Gate, MapDef } from './types'
 
 /**
  * Norwegian Fjord: a deep winding channel (~1.2 km) between near-vertical cliffs, an open sea mouth at +Z, a village
@@ -157,6 +157,20 @@ export const BRIDGE_COLLIDERS = bridgeColliders()
 export const ARCH_COLLIDERS = archColliders()
 export const VILLAGE_COLLIDERS = villageColliders()
 
+// ---------- gates (down the fjord, -Z) ----------
+function fjordGates(): Gate[] {
+  const cx = fjordCentreX
+  return [
+    { x: cx(-40), y: 1.5, z: -40, yaw: 0, w: 40, h: 5, kind: 'boat' }, // village start
+    { x: cx(-120), y: -20, z: -120, yaw: 0, w: 30, h: 12, kind: 'dive' }, // deep water
+    { x: cx(-250) + 25, y: 25, z: WATERFALL.z, yaw: 0, w: 40, h: 30, kind: 'fly' }, // past the waterfall
+    { x: BRIDGE.cx, y: 30, z: BRIDGE.z, yaw: 0, w: 80, h: 36, kind: 'fly' }, // under the suspension bridge deck
+    { x: cx(-600), y: -30, z: -600, yaw: 0, w: 30, h: 16, kind: 'dive' },
+    { x: ARCH.cx, y: 24, z: ARCH.z, yaw: 0, w: 22, h: 28, kind: 'fly' }, // through the rock arch
+    { x: cx(-1200), y: 1.5, z: -1200, yaw: 0, w: 60, h: 5, kind: 'boat' }, // finish
+  ]
+}
+
 export const fjord: MapDef = {
   id: 'fjord',
   name: 'Fjord (Norway)',
@@ -178,5 +192,5 @@ export const fjord: MapDef = {
   },
   palette: { bed: '#3d4a52', shore: '#6f6e66', land: '#e4eaef', rock: '#6b7176' },
   openSea: false,
-  gates: [],
+  gates: fjordGates(),
 }

@@ -12,6 +12,7 @@ import { applyMapEnv } from '../game/mapEnv'
 import { getMap, MAPS } from './maps'
 import type { MapDef, MapId } from './maps'
 import { setActiveGround } from './seabed'
+import { GateRun } from './gates'
 
 export interface Buoy {
   body: RigidBody
@@ -73,6 +74,8 @@ export class World {
   /** the active map (ground, spawn, colliders, env); `setMap` swaps it */
   map: MapDef = MAPS.sea
   readonly collision = new Collision()
+  /** the timed gate run over `map.gates` */
+  readonly gates = new GateRun()
   /** open-sea extras, kept so switching back to an `openSea` map restores them */
   private seaBuoys: Buoy[] = []
   private seaLandmarks: Landmark[] = []
@@ -138,6 +141,7 @@ export class World {
     this.rider.reset()
     this.tow.reset()
     this.game.reset()
+    this.gates.reset()
     for (const b of this.buoys) {
       _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
       _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
@@ -153,6 +157,7 @@ export class World {
     this.tow.step(dt, this.time)
     collideBoat(this.collision, this.towboat)
     collideGlider(this.collision, this.tow.glider)
+    this.gates.step(dt, this.map.gates, this.towboat.body.pos, this.tow.glider)
     const bp = this.towboat.body.pos
     const k = this.stepCount++
     for (let bi = 0; bi < this.buoys.length; bi++) {

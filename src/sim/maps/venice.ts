@@ -1,5 +1,5 @@
 import { channelTerrain } from './channel'
-import type { Collider, MapDef } from './types'
+import type { Collider, Gate, MapDef } from './types'
 
 /**
  * Canal City (Venice). Lagoon spawn, piazza + campanile at the canal mouth, a winding 40 m grand canal with two side
@@ -336,6 +336,42 @@ moorings(sideBLine, SIDE_B_W, 20, sideBLine.len - 20)
 export const veniceParts: VenicePart[] = parts
 export const veniceTower = { ...TOWER, height: 95 }
 
+// ---------- gates (ordered along the route) ----------
+function veniceGates(): Gate[] {
+  const out: Gate[] = []
+  /** a gate across the grand canal, `s` m along it (the pass direction is the canal flow) */
+  const across = (s: number, kind: Gate['kind'], y: number, w: number, h: number) => {
+    const p = at(grandLine, s)
+    out.push({ x: p.x, y, z: p.z, yaw: Math.atan2(-p.tx, -p.tz), w, h, kind })
+  }
+  const low = veniceBridges[0]
+  const high = veniceBridges[1]
+  const sOf = (b: VeniceBridge) => {
+    let best = 0
+    let bd = Infinity
+    for (let s = 0; s <= grandLine.len; s += 2) {
+      const p = at(grandLine, s)
+      const d = Math.hypot(p.x - b.x, p.z - b.z)
+      if (d < bd) {
+        bd = d
+        best = s
+      }
+    }
+    return best
+  }
+  const sLow = sOf(low)
+  const sHigh = sOf(high)
+  out.push({ x: 0, y: 1.5, z: -30, yaw: 0, w: 16, h: 5, kind: 'boat' }) // lagoon start
+  out.push({ x: TOWER.x + 25, y: 28, z: TOWER.z, yaw: 0, w: 24, h: 24, kind: 'fly' }) // past the bell tower
+  across(sLow, 'boat', 1.5, 16, 4.5) // under the low bridge
+  across(sLow + 16, 'fly', 14, 26, 14) // over the low bridge
+  across((sLow + sHigh) / 2, 'fly', 12, 28, 14) // along the canal
+  across(sHigh, 'fly', 7, 30, 8) // under the high covered bridge
+  across(sHigh + 60, 'boat', 1.5, 20, 5)
+  across(grandLine.len - 40, 'boat', 1.5, 20, 5) // finish
+  return out
+}
+
 export const venice: MapDef = {
   id: 'venice',
   name: 'Canal City (Italy)',
@@ -356,5 +392,5 @@ export const venice: MapDef = {
   },
   palette: { bed: '#7a7456', shore: '#b9a98a', land: '#cdbb98', rock: '#9a8a74' },
   openSea: false,
-  gates: [],
+  gates: veniceGates(),
 }
