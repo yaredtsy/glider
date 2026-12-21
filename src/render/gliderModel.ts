@@ -90,8 +90,7 @@ function panelGeometry(i: number): BufferGeometry {
     parts.push(deckSlab(outline, T, BEVEL, COL.orange))
     const dz = T + 0.0024
     parts.push(deckSlab(strip(0.004, le0, L, le1, 0.0, 0.016), dz, 0, COL.white))
-    parts.push(deckSlab([[0.03, te0 - 0.05], [0.12, te0 + 0.03], [0.07, te0 - 0.12]], dz, 0, COL.navyDark))
-    parts.push(deckSlab([[0.17, tz - 0.12], [tx - 0.02, tz - 0.02], [tx - 0.04, tz - 0.2]], dz, 0, COL.navyDark))
+    parts.push(deckSlab([[0.06, te0 - 0.03], [0.13, te0 - 0.03], [0.1, te0 - 0.1]], dz, 0, COL.navyDark))
   }
   return merge(parts)
 }
@@ -162,7 +161,7 @@ export function buildGlider(): GliderModel {
   const blockGeo = new BoxGeometry(0.07, 0.014, 0.1)
   const pin = R.pin
   const tips: Object3D[] = []
-  const sides: { shoulder: Group; elbow: Group; wrist: Group }[] = []
+  const sides: { shoulder: Group; elbow: Group; wrist: Group; blocks: Mesh[] }[] = []
 
   for (const s of [1, -1]) {
     const side = new Group()
@@ -174,19 +173,19 @@ export function buildGlider(): GliderModel {
     shoulder.position.set(W.root[0], W.root[1], W.root[2])
     side.add(shoulder)
     const elbow = new Group()
-    elbow.position.set(span[0], pin[0], 0)
+    elbow.position.set(span[0], -pin[0], 0)
     shoulder.add(elbow)
     const wrist = new Group()
-    wrist.position.set(span[1], -pin[1], 0)
+    wrist.position.set(span[1], pin[1], 0)
     elbow.add(wrist)
 
     const m0 = new Mesh(panelGeo[0], mats.panel)
     shoulder.add(m0)
     const m1 = new Mesh(panelGeo[1], mats.panel)
-    m1.position.y = -pin[0]
+    m1.position.y = pin[0]
     elbow.add(m1)
     const m2 = new Mesh(panelGeo[2], mats.panel)
-    m2.position.y = pin[1]
+    m2.position.y = -pin[1]
     wrist.add(m2)
 
     // flat compact hinge blocks on the underside of each hinge, and the root block at the shoulder
@@ -198,16 +197,16 @@ export function buildGlider(): GliderModel {
     b1.position.set(span[0], -0.02, 0.47)
     shoulder.add(b1)
     const b2 = new Mesh(blockGeo, mats.gunmetal)
-    b2.position.set(span[1], -pin[0] - 0.02, 0.64)
+    b2.position.set(span[1], pin[0] - 0.02, 0.64)
     b2.scale.set(1, 1, 0.9)
     elbow.add(b2)
 
     // wing-tip anchor on the tip fin, at the middle of its outer edge
     const tip = new Object3D()
-    tip.position.set(span[2] * 0.98, pin[1], (W.le[3] + W.tipPoint[1]) / 2)
+    tip.position.set(span[2] * 0.98, -pin[1], (W.le[3] + W.tipPoint[1]) / 2)
     wrist.add(tip)
     tips.push(tip)
-    sides.push({ shoulder, elbow, wrist })
+    sides.push({ shoulder, elbow, wrist, blocks: [rootBlock, b1, b2] })
   }
 
   // ---- control sticks: spine front -> grips, recomputed every frame
@@ -230,20 +229,25 @@ export function buildGlider(): GliderModel {
   function update(rider: RiderState) {
     // a stowed wing that has to dive (boat under water, rider on the deck) unfolds first, so the panels never swing through the body
     const fold = rider.dive > 0 ? rider.fold + (1 - rider.fold) * smooth(rider.dive / 0.3) : rider.fold
-    computeRenderWingPose(fold, pose, rider.dive)
+    // unfolding: the slabs first slide apart (right one under the left one), then the panels swing open while the shoulders come back to the root
+    const slideEnd = R.slideEnd
+    const poseFold = Math.min(1, Math.max(0, (fold - slideEnd) / (1 - slideEnd)))
+    computeRenderWingPose(poseFold, pose, rider.dive)
     const D = config.glider.dive
     const sb = rider.dive > 0 ? diveBlend(rider.dive, D.shoulder) : 0
-    // shoulder position: the packed slab sits on top of the pack (left a little higher), slides to the open root, then to the dive ridge
-    const open = smooth(fold / config.glider.fold.displayFold)
-    // the slide forward to the open root waits until the panels have swung off the tow ring (they never reach forward of the shoulder)
-    const openZ = smooth((fold - 0.1) / (config.glider.fold.displayFold - 0.1))
+    const out = smooth(fold / slideEnd)
+    const back = smooth((fold - slideEnd) / (config.glider.fold.displayFold + 0.1 - slideEnd))
+    const showBlocks = fold > 0.3 || rider.dive > 0
     sides.forEach((sd, si) => {
       sd.shoulder.quaternion.copy(pose.shoulder)
       sd.elbow.quaternion.copy(pose.elbow)
       sd.wrist.quaternion.copy(pose.wrist)
+      for (const b of sd.blocks) b.visible = showBlocks
       const pk = R.packedShoulder[si]
       for (let a = 0; a < 3; a++) {
-        const v = pk[a] + (W.root[a] - pk[a]) * (a === 2 ? openZ : open)
+        let v: number
+        if (a === 0) v = pk[0] + (R.slideX - pk[0]) * out + (W.root[0] - R.slideX) * back
+        else v = pk[a] + (W.root[a] - pk[a]) * back
         sd.shoulder.position.setComponent(a, v + (D.slide[a] - v) * sb)
       }
     })

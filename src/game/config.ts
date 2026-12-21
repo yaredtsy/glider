@@ -331,17 +331,18 @@ export const config = {
     /** DIVE keyframe (render pose, also blended by the shared computeWingPose for tests): the protective SHIELD, right wing, glider frame.
      *  Three rigid panels hinged about their chord-wise (local Z) edges, so every joint is a pure Z rotation: inner panel (roof, droops 30 deg
      *  from the ridge), outer panel (flank wall, ~100 deg from the ridge), tip fin (belly facet, folds under toward the keel). Cross-section:
-     *  a faceted hexagon around the body (see docs/refs/07-dive-front-sketch.png). */
+     *  a faceted hexagon around the body (see docs/refs/07-dive-front-sketch.png). The roof toes in 2 deg and the walls 12 deg and the belly fins 3 deg about the
+     *  vertical (aft ends closer together), so the shell narrows toward the stern; the numbers are Ry(toe) * Rz(droop) per panel, composed to local joints. */
     keyDive: {
       shoulderX: 0,
-      shoulderY: 0,
+      shoulderY: -2,
       shoulderZ: -30,
-      elbowX: 0,
-      elbowY: 0,
-      elbowZ: -72,
-      wristX: 0,
-      wristY: 0,
-      wristZ: -70,
+      elbowX: 5.04,
+      elbowY: -8.65,
+      elbowZ: -71.62,
+      wristX: -8.81,
+      wristY: -1.86,
+      wristZ: -70.14,
     },
     /** RENDER-ONLY wing keyframes (stage 5a jet-wingsuit). The physics reads keyPacked / keyDisplay / keyOpen above through
      *  effectiveWingFactor, so those stay as they were; the rigid panels use their own packed and open poses. Same Euler XYZ degrees convention.
@@ -349,19 +350,24 @@ export const config = {
      *  outer panels accordion back over it (Z hinges at +-180), a slim slab flat against the pack, pointing down when standing. */
     render: {
       keyPacked: {
-        shoulderX: 0, shoulderY: -90, shoulderZ: 0,
-        elbowX: 0, elbowY: 0, elbowZ: 179.5,
-        wristX: 0, wristY: 0, wristZ: -179.5,
+        shoulderX: 0, shoulderY: 0, shoulderZ: 179.9,
+        elbowX: 0, elbowY: 0, elbowZ: -179.9,
+        wristX: 0, wristY: 0, wristZ: 179.9,
       },
       keyOpen: {
         shoulderX: 0, shoulderY: 0, shoulderZ: 0,
         elbowX: 0, elbowY: 0, elbowZ: 0,
         wristX: 0, wristY: 0, wristZ: 0,
       },
-      /** shoulder position (glider frame, right wing) when packed, per side [right, left]: the slab sits on top of the pack, aft of the tow ring (z -0.3, the panels never reach forward of the shoulder); the left one a little higher so the two never touch */
-      packedShoulder: [[0.14, 0.37, -0.3], [0.14, 0.45, -0.3]] as [number, number, number][],
-      /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent, one layer (0.024 m) per panel */
-      pin: [0.012, 0.018] as [number, number],
+      /** packed: each wing flips over about its chord edge and accordions into one slab, span across the back, chord down it. Shoulder position
+       *  (glider frame, right wing) per side [right, left]: the right slab lies on the pack ridge, the left one stacked on top of it (6 layers,
+       *  23 mm apart, touching); z is aft of the tow ring, panels never reach forward of the shoulder less the root strake */
+      packedShoulder: [[0.14, 0.324, -0.12], [0.14, 0.393, -0.12]] as [number, number, number][],
+      /** while unfolding the shoulders first slide out to this x (the slabs part, one under the other), the fold starts after `slideEnd` */
+      slideX: 0.5,
+      slideEnd: 0.15,
+      /** hinge pin offsets (m) along the panel normal at the elbow and the wrist, so a folded panel lies on top of its parent, one layer (0.023 m) per panel */
+      pin: [0.0115, 0.0173] as [number, number],
     },
     /** dive blend: dive = 0 is exactly the fold pose, dive = 1 is keyDive */
     dive: {
@@ -377,7 +383,7 @@ export const config = {
       feathers: [0.0, 0.4] as [number, number],
       tuck: [0.0, 0.15] as [number, number],
       /** shoulder rail: where the shoulder joint slides to at dive = 1 (glider frame, right wing): the ridge, above the back, with the leading edge ahead of the helmet */
-      slide: [0.03, 0.46, -1.0] as [number, number, number],
+      slide: [0.055, 0.46, -0.75] as [number, number, number],
       /** snap-lock overshoot at the end of each phase (fraction of the travel), the part clicks into place */
       overshoot: 0.08,
       /** body tuck at dive = 1 (all blended by eased dive, 0 = exactly the flying body) */
@@ -423,12 +429,12 @@ export const config = {
       /**
        * Panel planform, open pose, wing-plane coordinates relative to the shoulder (x outward, z aft). One entry per node: the shoulder root,
        * the elbow hinge, the wrist hinge, the tip. `le` / `te` are the leading and trailing edge z at that node. The hinge lines are the
-       * straight edges x = const between the nodes. Leading-edge sweep: ~25 deg inner, ~33 deg outer and tip fin.
+       * straight edges x = const between the nodes. Leading edge: a root strake (LERX, 45 deg) on the inner panel, 33 deg outer and tip fin; trailing edge straight (z 0.74), so a folded wing is one flush slab.
        */
-      le: [0, 0.2, 0.5, 0.69] as number[],
-      te: [0.74, 0.74, 0.78, 0.83] as number[],
+      le: [-0.25, 0.2, 0.5, 0.69] as number[],
+      te: [0.74, 0.74, 0.74, 0.74] as number[],
       /** tip fin trailing point (x relative to the wrist hinge, z) */
-      tipPoint: [0.23, 0.99] as [number, number],
+      tipPoint: [0.2, 0.74] as [number, number],
     },
     /** UNDER WATER (stage 3, dive mode): the glider forces when the rider is in the dive pose. Every term is gated by the dive pose
      *  (`gateStart`..`foldedDive` of rider.dive), so an open wing behaves exactly as before. */
