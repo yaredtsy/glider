@@ -138,6 +138,9 @@ export class Glider implements TowedBody {
   diveGate = 0
   /** density of the medium at the centre (kg/m3), telemetry */
   rho = 1.2
+  /** SELF-DIVE: seconds S has been held in the commit zone (low, sinking, fast), and the latch once it is committed (the wings fold, the S helpers stand down) */
+  selfTimer = 0
+  selfDive = false
   /** floating / skimming on the water (a gentle splashdown, not a crash) */
   splashed = false
   private splashTime = 0
@@ -204,6 +207,8 @@ export class Glider implements TowedBody {
     this.lowTimer = 0
     this.folded = false
     this.diveGate = 0
+    this.selfTimer = 0
+    this.selfDive = false
     this.holdY = this.body.pos.y
     this.pitchCmd = this.rollCmd = 0
     this.standingHips(boat, _p)
@@ -309,7 +314,7 @@ export class Glider implements TowedBody {
     this.folded = dv > uw.foldedDive
     const gate = smooth01((dv - uw.gateStart) / Math.max(1e-3, uw.foldedDive - uw.gateStart))
     this.diveGate = gate
-    this.autoDive()
+    this.autoDive(_dt)
     // medium at the centre: air -> water over `band`, only for the dive pose
     // (sampled at the dive planes: the hand tips hang below the belly, so they stay wet until the body is well out)
     let wm = 0
@@ -498,14 +503,24 @@ export class Glider implements TowedBody {
       // it, which damps the long-period (phugoid) altitude swing on a short rope
       const gamma = Math.atan2(b.vel.y, Math.hypot(b.vel.x, b.vel.z))
       // dive authority (S) fades out near the water (flare): holding S skims down to the surface instead of slamming in
+      // ... until the player commits to a self-dive (S held while low, see autoDive): the fold then runs (the flare keeps the sink gentle while the
+      // wings close) and `gate` switches these helpers off as the dive pose completes; a tap never commits, so it only skims
+      const sdCfg = uw.auto.self
       const diveAuth = Math.max(smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)), gate)
       const trimDeg = MathUtils.lerp(c.trimDeg, uw.trimDeg, gate) // folded: trim for no lift, so the rider is neutral under water
-      const pcEff = pc >= 0 ? pc : pc * diveAuth
+      let pcEff = pc >= 0 ? pc : pc * diveAuth
+      // soft depth limit of a self-dived rider (nothing else limits its depth: the boat is on the surface): S fades out and the planes pull up, no clamp
+      const rd = this.folded && this.selfDive ? Math.max(0, -this.altitude) : 0
+      const dl = smooth01((rd - sdCfg.softDepth0) / Math.max(0.1, sdCfg.softDepth1 - sdCfg.softDepth0))
+      if (dl > 0) pcEff = Math.max(pcEff, -(1 - dl))
+      const pullUp = dl * sdCfg.pullDeg + clamp((rd - sdCfg.softDepth1) * 2, 0, 8)
       // ... and (while S is held) a sink-rate flare: pulling more nose-up the faster it sinks close to the water
-      const flare = (1 - gate) * clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * (1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt)))
+      const flareFade = 1 - smooth01((this.altitude - c.flareLoAlt) / Math.max(0.1, c.flareHiAlt - c.flareLoAlt))
+      const flare = (1 - gate) * clamp(-pc, 0, 1) * c.flareGain * clamp(-b.vel.y - c.flareSink, 0, 8) * flareFade
       const aManual =
         (pcEff >= 0 ? trimDeg + pcEff * (c.maxAlphaDeg - trimDeg) : trimDeg + pcEff * (trimDeg - c.minAlphaDeg)) * DEG +
         flare * DEG +
+        pullUp * DEG +
         // lift-limited dive: S asks for a steady descent of about diveGammaDeg, so the nose-down attitude (alpha + path angle)
         // settles instead of the dive steepening without limit; the further past that angle, the more alpha is pulled in
         clamp(c.diveHold * (-gamma - -pcEff * Math.min(c.diveGammaDeg * DEG, Math.asin(Math.min(1, c.diveMaxSink / V)))), 0, 12 * DEG) * (pcEff < 0 ? 1 : 0) -
@@ -515,9 +530,11 @@ export class Glider implements TowedBody {
       // captures and holds the new altitude smoothly.
       const mw = smooth01(Math.abs(pc) / 0.15)
       // the altitude hold stands down while dived (it would hold a folded rider out of the water) ...
-      // ... except to BREACH: folded with the boat back near the surface, it climbs the rider to breachAlt over the water
+      // ... except to BREACH: folded with the boat back near the surface, it climbs the rider to breachAlt over the water. That is the
+      // HANDS-OFF assist only: it is blended out by the pitch input (mw: full manual authority above 0.15), so a player holding S
+      // stays under and W climbs by itself; a self-dived rider (boat on the surface) that lets go is brought out automatically
       const breach = this.folded && this.boatDepth < uw.auto.reopenBoatDepth + 1
-      const hold = (fold > 0.9 && !this.launching && dv < 0.05) || breach
+      const hold = (fold > 0.9 && !this.launching && dv < 0.05 && !this.selfDive) || breach
       const ay = b.pos.y
       if (!hold || mw > 0 || !this.holdActive) {
         this.holdY = ay + b.vel.y * c.holdLead
@@ -585,17 +602,37 @@ export class Glider implements TowedBody {
    * done before contact: the time to contact (centre altitude / sink rate) is compared with dive.time + margin, and a low glider folds
    * regardless. A folded rider that has breached (centre above the water, climbing) with the boat back near the surface reopens.
    */
-  private autoDive() {
+  private autoDive(dt: number) {
     const a = config.glider.underwater.auto
     const r = this.rider
     if (!a.enabled || this.crashed || this.launching || this.kinematic) return
     const b = this.body
+    const sd = a.self
     if (this.boatUnder) {
+      this.selfTimer = 0
+      this.selfDive = false
       const sink = Math.max(0, -b.vel.y)
       const tc = sink > 0.1 ? Math.max(0, this.altitude - 0.3) / sink : Infinity
       if (tc < config.glider.dive.time + a.margin || this.altitude < a.lowAlt) r.diveTarget = 1
-    } else if (r.diveTarget > 0.5 && this.altitude > a.reopenAbove && b.vel.y > 0 && this.boatDepth < a.reopenBoatDepth) {
-      r.diveTarget = 0
+    } else {
+      // SELF-DIVE commit: S held while low and sinking fast enough. A tap never gets there (the timer decays when S is let go).
+      const want =
+        this.pitchCmd < -sd.sHeld && this.altitude < sd.alt && b.vel.y < -sd.minSink && this.airspeed > sd.minSpeed &&
+        r.fold > 0.9 && r.diveTarget < 0.5 && !this.splashed
+      this.selfTimer = want ? this.selfTimer + dt : Math.max(0, this.selfTimer - 2 * dt)
+      // ... or sooner when the water is about to arrive (time to contact below fastTc): the fold takes dive.time, so waiting the full commitTime would enter open
+      const sink = Math.max(0, -b.vel.y)
+      const tc = sink > 0.1 ? Math.max(0, this.altitude - 0.3) / sink : Infinity
+      if (this.selfTimer > sd.commitTime || (this.selfTimer > sd.fastTime && tc < sd.fastTc)) {
+        r.diveTarget = 1
+        this.selfDive = true
+      }
+      // reopen: not while the player is still pushing S
+      if (r.diveTarget > 0.5 && this.altitude > a.reopenAbove && b.vel.y > 0 && this.boatDepth < a.reopenBoatDepth && this.pitchCmd > -sd.sHeld) {
+        r.diveTarget = 0
+        this.selfDive = false
+        this.selfTimer = 0
+      }
     }
   }
 
@@ -694,7 +731,8 @@ export class Glider implements TowedBody {
       const wetK = clamp(this.wet, 0, 1)
       T.addScaledVector(_m.set(1, 0, 0).applyQuaternion(b.quat), c.skimTrimK * wetK * (c.skimTrimDeg * DEG - this.pitchAngle) - c.skimTrimDamp * wetK * _wl.x)
     }
-    if (anyWet && !this.crashed) {
+    // a committed self-dive that is past half way into the dive pose is a folded entry (the closing wings are no slab), never a wipeout
+    if (anyWet && !this.crashed && !(this.selfDive && this.rider.dive > 0.5)) {
       const vRelY = b.vel.y - wcy
       const speed = Math.hypot(rvx, vRelY, rvz)
       // only a HARD entry is a wipeout: a fast sink, a nose-first dive, a steep bank with a wingtip in, or going under.

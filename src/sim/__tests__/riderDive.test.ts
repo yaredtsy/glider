@@ -315,7 +315,7 @@ describe('Rider dive: water entry rules', () => {
 })
 
 describe('Rider dive: surface behaviour is unchanged', () => {
-  it('with the boat on the surface the rider never auto-folds, even skimming the water', () => {
+  it('with the boat on the surface the rider never auto-folds, even skimming the water (a tap of S included)', () => {
     const s = towed(30)
     let maxDive = 0
     let target = 0
@@ -326,8 +326,13 @@ describe('Rider dive: surface behaviour is unchanged', () => {
     s.run(10, watch)
     place(s, 0.45, 22, -2.5, 8)
     s.run(6, watch)
-    s.game.input.pitch = -1 // dive the glider at the water with S
-    s.run(6, watch)
+    // a TAP of S at the water (HOLDING S there now commits to the self-dive on purpose: riderSelfDive.test.ts)
+    s.game.input.pitch = -1
+    s.run(0.25, watch)
+    s.run(5.75, () => {
+      s.game.input.pitch = 0
+      watch()
+    })
     s.game.input.pitch = 0
     s.run(6, watch)
     expect(target).toBe(0)

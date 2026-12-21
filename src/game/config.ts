@@ -485,6 +485,24 @@ export const config = {
         breachAlt: 8,
         /** ... at up to this climb rate (m/s) */
         breachClimb: 5,
+        /** SELF-DIVE (paravane): TOWED, boat on the surface, S held. The rider dives itself and is towed from above. */
+        self: {
+          /** S counts as held above this smoothed pitch command (0..1) */
+          sHeld: 0.5,
+          /** the commit timer runs while S is held, the centre is lower than this (m), sinking faster than minSink (m/s), airspeed above minSpeed (m/s), wings open and not floating */
+          alt: 8,
+          minSink: 0.3,
+          minSpeed: 14,
+          /** S held this long (s) inside that zone = the player means it: the wings fold and the flare / S fade / altitude hold stand down. Shorter = a tap: it skims as before (the timer decays at 2x when S is let go) */
+          commitTime: 0.6,
+          /** ... but already after fastTime (s) when the time to contact is below fastTc (s): the fold needs dive.time (0.8 s) to finish before the water */
+          fastTime: 0.3,
+          fastTc: 2.2,
+          /** soft depth limit for a self-dived rider (m below the surface): S authority fades from softDepth0 to nothing at softDepth1, and the dive planes add up to pullDeg of nose-up alpha there (plus 2 deg per m beyond it, at most 8 deg). No clamp */
+          softDepth0: 6,
+          softDepth1: 10,
+          pullDeg: 4,
+        },
       },
     },
     /** Phase 5 flight body. Body frame: forward -Z, up +Y, right +X (same as the rig). */

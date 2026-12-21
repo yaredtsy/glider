@@ -184,6 +184,19 @@ that exists now changes.
   (the rope peak in the full loop stays under maxTension). Tests: repro, ride folds / unfolds, surface launch unchanged, five
   half-submerged launches (no crash), full loop. Drive: `npm run drive -- ride`.
 
+- Stage 3c-selfdive done (S self-dive, the paravane; `riderSelfDive.test.ts`). The boat stays on the surface. TOWED, S held (smoothed pitch cmd
+  < 0.5), centre lower than `auto.self.alt` 8 m, sinking > 0.3 m/s, airspeed > 14, wings open, not floating: a commit timer runs (decays 2x when S
+  is let go). Commit at 0.6 s, or at 0.3 s when the time to contact is under 2.2 s (the fold needs dive.time 0.8 s, and a steep S dive sinks
+  at 5 to 8 m/s). Commit sets `diveTarget = 1` and latches `glider.selfDive`. A tap (< 0.3 s) never commits and skims as before (the flare, the
+  S fade and the altitude hold are untouched until commit; after it `gate` (dive pose) switches them off as the wings close, and the hold is
+  off at once). A committed self-dive past dive 0.5 is a folded entry: no crash tests. Under water W / S are the dive planes as for the boat-led
+  rider; soft depth limit (self-dive only): S authority fades from 6 m to 0 at 10 m and the planes pull up (4 deg, plus 2 deg per m beyond 10), no
+  clamp; in tests the rider settles at about 8.4 m. Breach assist: it was already blended out by the pitch input (full manual above 0.15), so S
+  held stays under and hands-off still gets the automatic breach (altitude hold to breachAlt) for the self-dive too; the reopen needs S
+  released. Exit is the player's: W held 0.4 to 4 s all reopen and fly on without a crash (tested), no scripted levelling. Entries from 3 to 16 m with S held:
+  no crash, rope peak about 5.4 kN at about 21 m/s boat speed (the boat is cut to the 13 m/s dive cap once folded). A conflict with an old test:
+  `riderDive` "never auto-folds" held S 6 s at the water; holding S there is now the self-dive, so it taps S 0.25 s. Drive: `npm run drive -- selfdive`.
+
 ## Decisions (user, 2026-12-20)
 
 **Stage 2c (user, later the same day): the boat dives by PITCH, like flight, not like an elevator.** "its going to be like submarine or

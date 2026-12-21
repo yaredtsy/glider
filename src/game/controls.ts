@@ -22,6 +22,9 @@ export const BRAKE_KEY = 'KeyX'
  *   Rope        Q  pay out     E  reel in     (mouse wheel too, see SimRunner)  only active while TOWED
  *   Under water (RIDING): the boat may dive with the rider on the deck; the rider folds into the dive pose and opens again when the boat is up.
  *               Space then launches the rider FOLDED (no jump, no wing-open sequence) and the rope tows him under water.
+ *   Self-dive   TOWED, boat on the surface: hold S (about 0.6 s, or 0.3 s when the water is close) while low and sinking and the wings fold and the
+ *               rider dives itself, towed from above (a paravane). Under water W / S pitch the dive planes, no depth hold; hands off = the
+ *               automatic breach brings it out; W climbs out and the wings reopen once it is clear. A short tap of S still just skims.
  *   Space       launch (RIDING) / dock (TOWED, when the dock conditions are met)
  *   C camera · R reset · P pause · ` debug panel
  *

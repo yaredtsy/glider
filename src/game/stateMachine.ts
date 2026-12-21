@@ -107,7 +107,7 @@ export class GameFlow {
   /** the tow is too slow for the glider to stay up (below its level-flight speed plus a margin): speed up before it sinks */
   get lowTow() {
     const g = this.tow.glider
-    return this.state === 'TOWED' && g.active && !g.splashed && !g.folded && this.boat.speed < g.minTowSpeed * config.game.lowTowMargin
+    return this.state === 'TOWED' && g.active && !g.splashed && !g.folded && this.rider.diveTarget < 0.5 && this.boat.speed < g.minTowSpeed * config.game.lowTowMargin
   }
 
   get flying() {

@@ -96,6 +96,25 @@ async function ride() {
   await run(6, 'inp.leverDir = w.rider.diveTarget < 0.5 ? 1 : 0.3')
   await shot('ride6-after')
 }
-const scenarios = { dive, ride }
+// selfdive: the boat stays on the surface; the rider holds S, folds, dives by itself, flies under water, then W brings it out
+async function selfdive() {
+  await run(25, 'inp.leverDir = 1', 'return w.towboat.speed > window.__cfg.game.launchSpeed + 0.5')
+  await run(1 / 60, 'inp.action = true')
+  await run(3, 'inp.leverDir = 1')
+  await run(30, 'inp.leverDir = 1; inp.winch = 1', 'return w.tow.rope.L >= 30')
+  await run(6, 'inp.leverDir = 0.75; inp.winch = 0; inp.pitch = w.tow.glider.altitude < 7 ? 1 : 0')
+  await shot('selfdive1-towed')
+  await run(3, 'inp.leverDir = 0.75; inp.pitch = -1', 'return w.tow.glider.altitude < 1.5')
+  await shot('selfdive2-entry')
+  await run(2.5, 'inp.leverDir = 0.75; inp.pitch = -1')
+  await shot('selfdive3-under')
+  await run(3, 'inp.leverDir = 0.75; inp.pitch = -1')
+  await shot('selfdive4-gliding')
+  await run(3, 'inp.leverDir = 0.75; inp.pitch = 1', 'return w.tow.glider.altitude > -1.5')
+  await shot('selfdive5-exit')
+  await run(6, 'inp.leverDir = 0.75; inp.pitch = 0')
+  await shot('selfdive6-after')
+}
+const scenarios = { dive, ride, selfdive }
 await scenarios[scenario]()
 await browser.close(); await server.close(); process.exit(0)
