@@ -13,6 +13,7 @@ const DEFAULTS = [
   'diveside:dive=1&view=side&ortho=1',
   'divetop:dive=1&view=top&ortho=1',
   'packedside:fold=0&pose=0&dive=0&view=side&ortho=1',
+  'packedback:fold=0&pose=0&dive=0&view=back&ortho=1',
   'openback:fold=1&pose=1&dive=0&view=top&ortho=1',
 ]
 const shots = (process.argv.slice(2).length ? process.argv.slice(2) : DEFAULTS).map((s) => {

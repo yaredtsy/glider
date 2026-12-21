@@ -117,6 +117,15 @@ that exists now changes.
 
 ## Status
 
+- Packed pose redone to match docs/refs/11-wingsuit-packed-back.png (render only; keyPacked / keyOpen / keyDisplay and the physics untouched).
+  The wing now HANGS down the flank, outside the arm, tilted 15 deg out (render keyPacked: shoulderY -75, elbow straight, wristY 90).
+  The shoulder joint eases out 0.44 m from the pod while hanging (`render.packedOffset`); span / chord / winglet are scaled to
+  0.7 / 0.4 / 0.85 (`packedSpan`, `packedChord`, `packedTip`; a full-size 1.26 m wing would hang to the shins, the reference wing is
+  about hip length). The winglet kicks OUTWARD in the wing plane, pivoting about its leading-edge end (`tipPivot`; gliderModel adds
+  the translation p - R p for the wrist, gated off for the dive). Open and dive poses are vertex-for-vertex unchanged. The
+  penetration test now samples the unfold every 0.05 (zero hits); the packed test asserts the wing tops are BELOW the head. The preview
+  has a `back` view and shots.mjs a `packedback` shot.
+
 - Stage 0 done. Stage 1 APPROVED by the user at commit 330e923 (stage 1e, the front-sketch bracket
   pose). Known visual debts, to fix later in stage 2 or 6, not blockers: the plates trail as a
   fringe rather than flat facets, there is no under facet, the plates hang as a curtain at dive 0.5,

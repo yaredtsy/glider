@@ -6,6 +6,8 @@ import { buildRider, type RiderRig } from '../../render/riderModel'
 /** flip to print the per-pose reports while tuning keyframes */
 const DEBUG = false as boolean
 const FOLDS = [0, 0.25, 0.45, 0.7, 1]
+/** the unfold, every 0.05: the wing must never pass through the body */
+const FINE_FOLDS = Array.from({ length: 21 }, (_, i) => i / 20)
 const POSES = [0, 1]
 
 function posed(rig: RiderRig, r: RiderState, fold: number, pose: number, lean = 0) {
@@ -109,7 +111,7 @@ describe('rider + glider rig', () => {
     }
   })
 
-  it('PACKED standing: wings stand tall behind the back, tops above the head', () => {
+  it('PACKED standing: wings hang down the flanks behind the back plane, tops below the head (not raised)', () => {
     posed(rig, r, 0, 0)
     const wing = vertices(rig.glider.root, 'wing')
     // head top = top of the helmet
@@ -123,7 +125,7 @@ describe('rider + glider rig', () => {
     const backPlane = 0.1
     const minZ = Math.min(...wing.map((p) => p.z))
     if (DEBUG) console.log('packed: head top', head.toFixed(2), 'wing top', top.toFixed(2), 'min z', minZ.toFixed(2))
-    expect(top).toBeGreaterThan(head - 0.1)
+    expect(top).toBeLessThan(head - 0.1)
     expect(minZ).toBeGreaterThan(backPlane)
   })
 
@@ -131,7 +133,7 @@ describe('rider + glider rig', () => {
     const report: string[] = []
     let total = 0
     for (const pose of POSES)
-      for (const fold of FOLDS) {
+      for (const fold of FINE_FOLDS) {
         posed(rig, r, fold, pose)
         const wing = vertices(rig.glider.root, 'wing')
         const tail = vertices(rig.root, 'empennage')

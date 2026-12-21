@@ -72,6 +72,7 @@ const cam: PerspectiveCamera | OrthographicCamera = ortho ? new OrthographicCame
 const dirs: Record<string, [number, number, number]> = {
   side: [1, 0.02, 0],
   front: [0, 0.02, -1],
+  back: [0, 0.02, 1],
   top: [0, 1, 0.001],
   '34 front-above': [0.7, 0.55, -0.8],
   '34 rear-above': [0.7, 0.55, 0.8],

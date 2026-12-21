@@ -221,12 +221,14 @@ export function buildGlider(): GliderModel {
     const offs = [0, -pin[0], pin[1]]
     panels.forEach((pg, k) => {
       const m = new Mesh(pg.base, mats.panel)
+      m.userData.tip = k === 2
       m.position.y = offs[k]
       frames[k].add(m)
       deck.push(m)
       if (pg.flap) {
         const f = new Mesh(pg.flap, mats.panel)
         f.position.y = offs[k] - 0.005 // a step below the deck
+        f.userData.tip = k === 2
         frames[k].add(f)
         deck.push(f)
       }
@@ -274,22 +276,34 @@ export function buildGlider(): GliderModel {
   const pose = makeWingPose()
   const _d = new Vector3()
   const _q = new Quaternion()
+const _p = new Vector3()
 
   function update(rider: RiderState) {
     // a stowed wing that has to dive (boat under water, rider on the deck) unfolds first, so the panels never swing through the body
     const fold = rider.dive > 0 ? rider.fold + (1 - rider.fold) * smooth(rider.dive / 0.3) : rider.fold
     computeRenderWingPose(fold, pose, rider.dive)
     // stowed, the panel chords telescope (plates slide under each other) so the closed wing is slim
-    const chord = R.packedChord + (1 - R.packedChord) * smooth((fold - 0.4) / 0.6)
+    const tel = smooth((fold - 0.4) / 0.6)
+    const chord = R.packedChord + (1 - R.packedChord) * tel
+    const spanK = R.packedSpan + (1 - R.packedSpan) * tel
+    const tipK = R.packedTip + (1 - R.packedTip) * tel
+    // the shoulder sits out from the pod while the wing hangs (eases in on the unfold); the winglet turns about its leading-edge end
+    // (translation p - R p, gated off for the dive: fold is 1 by dive 0.3 and the open pose has only a Z turn about the hinge line)
+    const hang = 1 - smooth(fold / 0.45)
+    const kPivot = rider.dive > 0 ? 1 - smooth(rider.dive / 0.3) : 1
+    const pz = chord * R.tipPivot + 0.2 * (1 - chord)
     const D = config.glider.dive
     const sb = rider.dive > 0 ? diveBlend(rider.dive, D.shoulder) : 0
     for (const sd of sides) {
       sd.shoulder.quaternion.copy(pose.shoulder)
       sd.elbow.quaternion.copy(pose.elbow)
       sd.wrist.quaternion.copy(pose.wrist)
-      for (let a = 0; a < 3; a++) sd.shoulder.position.setComponent(a, W.root[a] + (D.slide[a] - W.root[a]) * sb)
+      for (let a = 0; a < 3; a++) sd.shoulder.position.setComponent(a, W.root[a] + (D.slide[a] - W.root[a]) * sb + R.packedOffset[a] * hang)
+      sd.elbow.position.x = W.humerus * spanK
+      _p.set(0, 0, pz).sub(_d.set(0, 0, pz).applyQuaternion(pose.wrist)).multiplyScalar(kPivot)
+      sd.wrist.position.set(W.forearm * spanK, -R.pin[1], 0).add(_p)
       for (const m of sd.deck) {
-        m.scale.z = chord
+        m.scale.set(m.userData.tip ? tipK : spanK, 1, chord)
         m.position.z = 0.2 * (1 - chord) // telescopes about z = 0.2 so the root stays at the pivot pod, clear of the head
       }
     }
