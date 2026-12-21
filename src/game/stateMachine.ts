@@ -87,10 +87,10 @@ export class GameFlow {
   get prompt(): string {
     switch (this.state) {
       case 'RIDING':
-        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (HOLD SHIFT)'
+        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (HOLD RIGHT SHIFT)'
       case 'TOWED':
-        if (this.splashdown) return 'SPLASHDOWN — HOLD SHIFT TO TAKE OFF'
-        if (this.lowTow) return 'SPEED UP — HOLD SHIFT'
+        if (this.splashdown) return 'SPLASHDOWN — HOLD RIGHT SHIFT TO TAKE OFF'
+        if (this.lowTow) return 'SPEED UP — HOLD RIGHT SHIFT'
         return this.dockAvailable ? 'SPACE — LAND ON BOAT' : ''
       case 'CRASHED':
         return 'WIPEOUT'

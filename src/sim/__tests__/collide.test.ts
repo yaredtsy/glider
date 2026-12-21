@@ -135,6 +135,29 @@ describe('boat', () => {
     expect(backward).toBe(true)
   })
 
+  it('stuck nose-first on a wall: reverse (Left Shift) backs it off', () => {
+    const w = make()
+    w.game.input.leverDir = 1
+    for (let i = 0; i < 60 * 25; i++) w.step(DT)
+    const stuck = w.towboat.body.pos.clone()
+    expect(stuck.z).toBeLessThan(WALL_Z + 10) // pinned at the wall (it swings side-on after the hit)
+    w.game.input.leverDir = -1
+    for (let i = 0; i < 60 * 8; i++) w.step(DT)
+    expect(w.towboat.body.pos.distanceTo(stuck)).toBeGreaterThan(8) // reverse moves it out of the pin
+    expect(Math.abs(w.towboat.forwardSpeed)).toBeGreaterThan(3)
+  })
+
+  it('stuck nose-first on a bank: reverse backs it into open water', () => {
+    const w = make(-Math.PI / 2)
+    w.game.input.leverDir = 1
+    for (let i = 0; i < 60 * 25; i++) w.step(DT)
+    const stuck = w.towboat.body.pos.clone()
+    w.game.input.leverDir = -1
+    for (let i = 0; i < 60 * 8; i++) w.step(DT)
+    expect(w.towboat.body.pos.distanceTo(stuck)).toBeGreaterThan(8)
+    expect(Math.abs(w.towboat.forwardSpeed)).toBeGreaterThan(3)
+  })
+
   it('cannot leave the channel onto the banks (spawned heading at the bank, full throttle)', () => {
     const w = make(-Math.PI / 2) // heading +X, 22 m from the right bank
     w.game.input.leverDir = 1

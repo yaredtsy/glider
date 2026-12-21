@@ -2,19 +2,19 @@ import { input } from './input'
 import type { PlayerInput } from './stateMachine'
 
 /**
- * Throttle key. Default Shift (left or right). Not Ctrl: Ctrl+W closes the browser tab and a page cannot block that,
- * and W is the glider's pitch key. To use Ctrl anyway, change this one constant (and THROTTLE_KEY_ALT).
+ * Throttle key: Right Shift. Not Ctrl: Ctrl+W closes the browser tab and a page cannot block that,
+ * and W is the glider's pitch key.
  */
-export const THROTTLE_KEY = 'ShiftLeft'
-export const THROTTLE_KEY_ALT = 'ShiftRight'
-/** Brake / reverse key (the old Down arrow, which now dives). */
-export const BRAKE_KEY = 'KeyX'
+export const THROTTLE_KEY = 'ShiftRight'
+/** Brake / reverse: Left Shift (user, 2026-12-21: a way back out when the boat is stuck), X too. */
+export const BRAKE_KEY = 'ShiftLeft'
+export const BRAKE_KEY_ALT = 'KeyX'
 
 /**
  * THE single place that maps input devices to game intent (user-specified, PLAN 4.7, DIVE_PLAN decisions).
  *
  *   Glider      W / S   pitch up / down          A / D   lean + turn left / right
- *   Tow boat    Shift (hold) accelerate, release = throttle falls off and the boat coasts     X  brake / reverse
+ *   Tow boat    Right Shift (hold) accelerate, release = throttle falls off and the boat coasts     Left Shift / X  brake / reverse
  *               Left / Right  steer
  *               Down  pitch the nose down (a pitch RATE, like the glider's W / S); the boat goes where its nose points
  *               Up    pitch the nose up. On the surface Up does nothing. On release the attitude is HELD (no auto-level);
@@ -34,8 +34,8 @@ export const BRAKE_KEY = 'KeyX'
 export function readPlayerInput(out: PlayerInput) {
   out.pitch = input.axis('KeyW', 'KeyS')
   out.roll = input.axis('KeyD', 'KeyA')
-  const throttleHeld = input.isDown(THROTTLE_KEY) || input.isDown(THROTTLE_KEY_ALT)
-  out.leverDir = (throttleHeld ? 1 : 0) - (input.isDown(BRAKE_KEY) ? 1 : 0)
+  const brakeHeld = input.isDown(BRAKE_KEY) || input.isDown(BRAKE_KEY_ALT)
+  out.leverDir = (input.isDown(THROTTLE_KEY) ? 1 : 0) - (brakeHeld ? 1 : 0)
   out.depthCmd = input.axis('ArrowUp', 'ArrowDown')
   out.steer = input.axis('ArrowRight', 'ArrowLeft')
   out.winch = input.axis('KeyQ', 'KeyE')

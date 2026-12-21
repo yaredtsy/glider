@@ -286,7 +286,7 @@ function Flight() {
             letterSpacing: '.2em',
           }}
         >
-          Low speed: hold Shift
+          Low speed: hold Right Shift
         </div>
       )}
     </div>
@@ -316,9 +316,9 @@ function SpeedWarning() {
           animation: splash ? 'none' : 'towlineFlash .55s steps(1) infinite',
         }}
       >
-        {splash ? 'SPLASHDOWN' : 'SPEED UP — HOLD SHIFT'}
+        {splash ? 'SPLASHDOWN' : 'SPEED UP — HOLD RIGHT SHIFT'}
       </div>
-      {splash && <div style={{ ...label, fontSize: 16, color: '#eaf4fb', marginTop: 8, letterSpacing: '.22em' }}>Hold Shift to take off</div>}
+      {splash && <div style={{ ...label, fontSize: 16, color: '#eaf4fb', marginTop: 8, letterSpacing: '.22em' }}>Hold Right Shift to take off</div>}
     </div>
   )
 }
@@ -451,7 +451,7 @@ export function Hud() {
         </div>
         <div style={{ display: 'grid', gap: 9 }}>
           <div>
-            <div style={{ ...label, marginBottom: 4 }}>Throttle (hold Shift)</div>
+            <div style={{ ...label, marginBottom: 4 }}>Throttle (hold R-Shift)</div>
             <Bar value={throttle} />
           </div>
           <div>
@@ -500,7 +500,7 @@ export function Hud() {
       <RopeHelper />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S pitch (hands-off holds altitude) · A/D turn · hold Shift accelerate · X brake · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · M map · R reset
+        W/S pitch (hands-off holds altitude) · A/D turn · hold Right Shift accelerate · Left Shift / X brake + reverse · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · M map · R reset
       </div>
     </>
   )
