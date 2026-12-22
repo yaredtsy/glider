@@ -391,6 +391,41 @@ function GateHud() {
   )
 }
 
+/** Target counter + score, top centre under the gate counter (at the same height when the map has no gates). */
+function TargetHud() {
+  const airDown = useHud((s) => s.tgtAirDown)
+  const airTotal = useHud((s) => s.tgtAirTotal)
+  const waterDown = useHud((s) => s.tgtWaterDown)
+  const waterTotal = useHud((s) => s.tgtWaterTotal)
+  const score = useHud((s) => s.tgtScore)
+  const hasGates = useHud((s) => s.gateTotal > 0)
+  if (airTotal + waterTotal === 0) return null
+  const done = airDown + waterDown >= airTotal + waterTotal
+  const top = hasGates ? 208 : 152
+  return (
+    <div style={{ ...base, top, left: '50%', transform: 'translateX(-50%)', textAlign: 'center', whiteSpace: 'nowrap', textShadow: '0 1px 4px rgba(0,0,0,.9), 0 2px 12px rgba(0,0,0,.7)', background: 'rgba(8,15,24,.38)', borderRadius: 10, padding: '3px 12px' }}>
+      {done ? (
+        <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: '.12em', color: '#6bf0a8' }}>ALL TARGETS DOWN <span style={{ color: '#ffd26a' }}>{score}</span></div>
+      ) : (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', justifyContent: 'center', fontSize: 'clamp(11px, 1.6vw, 14px)', fontWeight: 600, letterSpacing: '.06em' }}>
+          <span style={{ color: '#ff6a5a' }}>TARGETS</span>
+          <span style={{ color: '#ffffff' }}>above {airDown}/{airTotal}</span>
+          <span style={{ color: '#7fe0ff' }}>under {waterDown}/{waterTotal}</span>
+          <span style={{ color: '#ffd26a' }}>{score}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** why the run ended (glider.crashReason) */
+const CRASH_TEXT: Record<string, string> = {
+  obstacle: 'Hit an obstacle',
+  impact: 'Hit the water too hard with open wings',
+  tumble: 'Nose went into the water with open wings',
+  wing: 'A wingtip caught the water',
+}
+
 /** State banner + the context prompt, top centre. */
 function Banner() {
   const state = useHud((s) => s.gameState)
@@ -414,7 +449,7 @@ function Banner() {
           {text}
         </div>
       )}
-      {crashed && crashReason === 'obstacle' && <div style={{ marginTop: 6, fontSize: 22, fontWeight: 600, letterSpacing: '.14em', color: '#ffd9d3' }}>Hit an obstacle</div>}
+      {crashed && CRASH_TEXT[crashReason] && <div style={{ marginTop: 6, fontSize: 22, fontWeight: 600, letterSpacing: '.14em', color: '#ffd9d3' }}>{CRASH_TEXT[crashReason]}</div>}
     </div>
   )
 }
@@ -436,6 +471,7 @@ export function Hud() {
     <>
       <MapPicker />
       <GateHud />
+      <TargetHud />
       <div style={{ ...base, top: 10, left: 14, fontSize: 12, letterSpacing: '.06em', color: '#cfe3f1', opacity: 0.75, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
         {fps} FPS · T {t.toFixed(1)} S · SEA {sea.toFixed(2)}
         {paused ? ' · PAUSED' : ''}
@@ -500,7 +536,7 @@ export function Hud() {
       <RopeHelper />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S pitch (hands-off holds altitude) · A/D turn · hold Right Shift accelerate · Left Shift / X brake + reverse · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · M map · R reset
+        W/S pitch (hands-off holds altitude) · A/D turn · hold Right Shift accelerate · Left Shift / X brake + reverse · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Ctrl / F shoot · Space launch/land · C camera · M map · R reset
       </div>
     </>
   )

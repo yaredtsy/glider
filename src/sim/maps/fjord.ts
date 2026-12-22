@@ -43,7 +43,8 @@ export const VILLAGE = { x0: -140, x1: -96, z0: -70, z1: 50, y: 1.6, feather: 14
 function ground(x: number, z: number): number {
   let h = channel(x, z)
   // mountain tops: ridges on the high plateau
-  if (h > 150) h += 28 * Math.sin(x * 0.011 + 1.7) * Math.sin(z * 0.013) + 16 * Math.sin(x * 0.031 - z * 0.027)
+  // (eased in over 150-200 m: a hard switch at 150 m cut a step into the cliff face)
+  if (h > 150) h += sm(150, 200, h) * (28 * Math.sin(x * 0.011 + 1.7) * Math.sin(z * 0.013) + 16 * Math.sin(x * 0.031 - z * 0.027))
   // village terrace (flat shelf cut into the bank)
   const V = VILLAGE
   const dx = Math.max(V.x0 - x, 0, x - V.x1)
@@ -78,7 +79,7 @@ export const ARCH = (() => {
   const cx = fjordCentreX(z) + 45
   return { cx, z, legDx: 22, legHx: 7, hz: 9, opening: 30, lintelY: 42, lintelHy: 7, bottom: -80 }
 })()
-export const WATERFALL = { z: -250, side: 1 as 1 | -1, width: 16, top: 215 }
+export const WATERFALL = { z: -250, side: 1 as 1 | -1, width: 22, top: 215 }
 
 /** cable curve y at fraction u across the main span (0 = tower A top, 1 = tower B top) */
 export const cableY = (u: number) => BRIDGE.towerTop - 2 + (BRIDGE.cableSag - (BRIDGE.towerTop - 2)) * (1 - (2 * u - 1) ** 2)

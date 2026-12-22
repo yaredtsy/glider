@@ -67,6 +67,11 @@ export function HudUpdater() {
         gateNextDist: ng ? Math.round(Math.hypot(ng.x - ref.x, ng.z - ref.z)) : 0,
         gateFinished: gr.finished,
         gateBest: Math.round(best * 10) / 10,
+        tgtAirDown: world.shooter.airDown,
+        tgtAirTotal: world.shooter.airTotal,
+        tgtWaterDown: world.shooter.waterDown,
+        tgtWaterTotal: world.shooter.waterTotal,
+        tgtScore: world.shooter.score,
         crashReason: world.game.state === 'CRASHED' ? world.tow.glider.crashReason : '',
       })
       a.t = 0

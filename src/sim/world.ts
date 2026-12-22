@@ -13,6 +13,7 @@ import { getMap, MAPS } from './maps'
 import type { MapDef, MapId } from './maps'
 import { setActiveGround } from './seabed'
 import { GateRun } from './gates'
+import { Shooter } from './shooting'
 
 export interface Buoy {
   body: RigidBody
@@ -76,6 +77,8 @@ export class World {
   readonly collision = new Collision()
   /** the timed gate run over `map.gates` */
   readonly gates = new GateRun()
+  /** bolts and targets (`map` targets, stepped after the collisions; firing never touches a body) */
+  readonly shooter = new Shooter({ boat: this.towboat, glider: this.tow.glider, game: this.game, collision: this.collision })
   /** open-sea extras, kept so switching back to an `openSea` map restores them */
   private seaBuoys: Buoy[] = []
   private seaLandmarks: Landmark[] = []
@@ -113,6 +116,7 @@ export class World {
     this.seaBuoys = this.buoys
     this.seaLandmarks = this.landmarks
     this.collision.setMap(this.map)
+    this.shooter.setMap(this.map)
     this.reset()
   }
 
@@ -125,6 +129,7 @@ export class World {
     this.map = def
     setActiveGround(def.groundHeightAt)
     this.collision.setMap(def)
+    this.shooter.setMap(def)
     this.buoys = def.openSea ? this.seaBuoys : []
     this.landmarks = def.openSea ? this.seaLandmarks : []
     applyMapEnv(def)
@@ -142,6 +147,7 @@ export class World {
     this.tow.reset()
     this.game.reset()
     this.gates.reset()
+    this.shooter.reset()
     for (const b of this.buoys) {
       _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
       _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
@@ -158,6 +164,7 @@ export class World {
     collideBoat(this.collision, this.towboat)
     collideGlider(this.collision, this.tow.glider)
     this.gates.step(dt, this.map.gates, this.towboat.body.pos, this.tow.glider)
+    this.shooter.step(dt, this.time)
     const bp = this.towboat.body.pos
     const k = this.stepCount++
     for (let bi = 0; bi < this.buoys.length; bi++) {

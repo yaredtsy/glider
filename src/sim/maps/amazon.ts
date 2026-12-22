@@ -252,7 +252,7 @@ export const amazon: MapDef = {
     sunAzimuthDeg: 130,
     underwaterFog: { shallow: '#6b5628', deep: '#2a2010', densityShallow: 0.058, densityDeep: 0.09 },
   },
-  palette: { bed: '#6a5a3a', shore: '#a08b5c', land: '#2f5a2a', rock: '#5b5240' },
+  palette: { bed: '#6a5a3a', shore: '#a08b5c', land: '#2a4d24', rock: '#5b5240' },
   openSea: false,
   gates: amazonGates(),
   route: MAIN,

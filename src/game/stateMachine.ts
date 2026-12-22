@@ -22,9 +22,11 @@ export interface PlayerInput {
   winch: number
   /** Space edge (one step) */
   action: boolean
+  /** shoot: Ctrl / F held, or pressed during this step (a tap is never lost). Read by `sim/shooting.ts` only. */
+  fire: boolean
 }
 
-export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, depthCmd: 0, steer: 0, winch: 0, action: false })
+export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, depthCmd: 0, steer: 0, winch: 0, action: false, fire: false })
 
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
 const approach = (cur: number, target: number, rate: number, dt: number) => {
@@ -75,6 +77,7 @@ export class GameFlow {
     const inp = this.input
     inp.pitch = inp.roll = inp.leverDir = inp.depthCmd = inp.steer = inp.winch = 0
     inp.action = false
+    inp.fire = false
   }
 
   private enter(s: GameStateName) {

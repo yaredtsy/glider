@@ -52,18 +52,18 @@ export function colliderMesh(c: Collider, material: Material): Mesh {
 }
 
 /** Renders every collider as a solid mesh with one colour (placeholder scenery: bridges, piers, towers, trunks). */
-export function ColliderMeshes({ colliders, color = '#b9a58a', roughness = 0.9 }: { colliders: Collider[]; color?: string; roughness?: number }) {
+export function ColliderMeshes({ colliders, color = '#b9a58a', roughness = 0.9, material }: { colliders: Collider[]; color?: string; roughness?: number; material?: Material }) {
   const group = useMemo(() => {
     const g = new Group()
-    const mat = new MeshStandardMaterial({ color, roughness, flatShading: true })
+    const mat = material ?? new MeshStandardMaterial({ color, roughness, flatShading: true })
     for (const c of colliders) g.add(colliderMesh(c, mat))
-    g.userData.mat = mat
+    g.userData.mat = material ? null : mat
     return g
-  }, [colliders, color, roughness])
+  }, [colliders, color, roughness, material])
   useEffect(
     () => () => {
       group.children.forEach((o) => (o as Mesh).geometry.dispose())
-      ;(group.userData.mat as Material).dispose()
+      ;(group.userData.mat as Material | null)?.dispose()
     },
     [group],
   )

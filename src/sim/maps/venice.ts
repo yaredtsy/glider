@@ -8,9 +8,23 @@ import type { Collider, Gate, MapDef } from './types'
  * (underside 12 m), mooring poles and moored boats. Everything solid is a `VenicePart` (collider + colour); the scenery
  * renders exactly those parts, so what you see is what you hit.
  */
+/** how the scenery draws a part: walls get facade windows, roofs a hip roof of height `peak` (the roof collider is a box of ~55 % of it) */
+export type VeniceRole = 'wall' | 'roof' | 'boat' | 'pole' | 'spire' | 'plain'
 export interface VenicePart {
   c: Collider
   color: string
+  role?: VeniceRole
+  peak?: number
+}
+export interface VeniceBuilding {
+  cx: number
+  cz: number
+  hx: number
+  hz: number
+  yaw: number
+  /** top of the walls (m) */
+  wallTop: number
+  peak: number
 }
 export interface VeniceBridge {
   name: 'low' | 'high'
@@ -61,9 +75,9 @@ function catmull(ctrl: P2[], step = 12): P2[] {
   return out
 }
 
-const GRAND_W = 40
-const SIDE_A_W = 16
-const SIDE_B_W = 18
+export const GRAND_W = 40
+export const SIDE_A_W = 16
+export const SIDE_B_W = 18
 const BED_GRAND = -14
 const BED_SIDE = -10
 const BED_LAGOON = -9
@@ -83,14 +97,14 @@ export const veniceGrandPath = catmull([
   { x: -30, z: -840 },
   { x: 25, z: -910 },
 ])
-const sideAPath = catmull([
+export const veniceSideA = catmull([
   { x: 75, z: -350 },
   { x: 150, z: -345 },
   { x: 230, z: -370 },
   { x: 290, z: -430 },
   { x: 340, z: -520 },
 ])
-const sideBPath = catmull([
+export const veniceSideB = catmull([
   { x: -38, z: -690 },
   { x: -110, z: -690 },
   { x: -180, z: -650 },
@@ -103,8 +117,8 @@ const lagoonPath = [
 ]
 
 const gGrand = channelTerrain({ path: veniceGrandPath, width: GRAND_W, bedY: BED_GRAND, bankY: BANK_Y, slope: SLOPE })
-const gA = channelTerrain({ path: sideAPath, width: SIDE_A_W, bedY: BED_SIDE, bankY: BANK_Y, slope: SLOPE })
-const gB = channelTerrain({ path: sideBPath, width: SIDE_B_W, bedY: BED_SIDE, bankY: BANK_Y, slope: SLOPE })
+const gA = channelTerrain({ path: veniceSideA, width: SIDE_A_W, bedY: BED_SIDE, bankY: BANK_Y, slope: SLOPE })
+const gB = channelTerrain({ path: veniceSideB, width: SIDE_B_W, bedY: BED_SIDE, bankY: BANK_Y, slope: SLOPE })
 const gLagoon = channelTerrain({ path: lagoonPath, width: 300, bedY: BED_LAGOON, bankY: BANK_Y, slope: 6 })
 
 /** hills at the far edges hide the ocean plane behind the land */
@@ -157,9 +171,10 @@ const WOOD = '#8a5a3a'
 const parts: VenicePart[] = []
 const placed: { cx: number; cz: number; r: number }[] = []
 
-function addBox(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, yaw: number, color: string) {
-  parts.push({ c: { kind: 'box', cx, cy, cz, hx, hy, hz, yaw }, color })
+function addBox(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, yaw: number, color: string, role: VeniceRole = 'plain', peak?: number) {
+  parts.push({ c: { kind: 'box', cx, cy, cz, hx, hy, hz, yaw }, color, role, peak })
 }
+export const veniceBuildings: VeniceBuilding[] = []
 
 // bridges (declared first so buildings keep clear of them)
 const grandLine = mkLine(veniceGrandPath)
@@ -171,7 +186,7 @@ function bridgeAt(s: number, name: 'low' | 'high', clearance: number) {
 bridgeAt(300, 'low', 4)
 bridgeAt(760, 'high', 12)
 
-function inBridgeZone(x: number, z: number, pad: number): boolean {
+export function inBridgeZone(x: number, z: number, pad: number): boolean {
   for (const b of veniceBridges) {
     const dx = x - b.x
     const dz = z - b.z
@@ -182,7 +197,7 @@ function inBridgeZone(x: number, z: number, pad: number): boolean {
   return false
 }
 
-const piazza = (x: number, z: number) => x > -150 && x < -22 && z < 20 && z > -210
+export const piazza = (x: number, z: number) => x > -150 && x < -22 && z < 20 && z > -210
 const TOWER = { x: -70, z: -75 }
 
 function footprintOk(cx: number, cz: number, hx: number, hz: number, yaw: number, pad = 0.6): boolean {
@@ -209,8 +224,12 @@ function free(cx: number, cz: number, r: number): boolean {
 function addBuilding(cx: number, cz: number, hx: number, hz: number, yaw: number, floors: number) {
   const top = floors * 3.4
   const wallTop = top - 0.9
-  addBox(cx, (0.3 + wallTop) / 2, cz, hx, (wallTop - 0.3) / 2, hz, yaw, pick(WALLS))
-  addBox(cx, wallTop + 0.45, cz, hx, 0.45, hz, yaw, pick(ROOFS))
+  addBox(cx, (0.3 + wallTop) / 2, cz, hx, (wallTop - 0.3) / 2, hz, yaw, pick(WALLS), 'wall')
+  // hip roof: the collider is a box of ~55 % of the visible peak (the eaves are lower than the box)
+  const peak = Math.min(4.2, Math.max(2.4, hz * 0.45))
+  const rh = 0.275 * peak
+  addBox(cx, wallTop + rh, cz, hx, rh, hz, yaw, pick(ROOFS), 'roof', peak)
+  veniceBuildings.push({ cx, cz, hx, hz, yaw, wallTop, peak })
   placed.push({ cx, cz, r: 0.5 * (hx + hz) })
 }
 
@@ -240,8 +259,8 @@ function rows(line: Line, width: number, from: number, to: number) {
     }
   }
 }
-const sideALine = mkLine(sideAPath)
-const sideBLine = mkLine(sideBPath)
+const sideALine = mkLine(veniceSideA)
+const sideBLine = mkLine(veniceSideB)
 rows(grandLine, GRAND_W, 0, grandLine.len)
 rows(sideALine, SIDE_A_W, 20, sideALine.len)
 rows(sideBLine, SIDE_B_W, 20, sideBLine.len)
@@ -263,13 +282,15 @@ for (let gz = -980; gz < 280; gz += 40) {
 {
   const { x, z } = TOWER
   addBox(x, 36, z, 3.6, 36, 3.6, 0, '#b8573a') // shaft 0..72
-  addBox(x, 77, z, 4.6, 5, 4.6, 0, '#e8dcc0') // belfry 72..82
-  addBox(x, 84, z, 3.4, 2, 3.4, 0, '#8fb9a0') // spire steps
-  addBox(x, 88.5, z, 2.2, 2.5, 2.2, 0, '#8fb9a0')
-  addBox(x, 93, z, 1.0, 2, 1.0, 0, '#d8b04a')
-  addBox(-92, 7, -218, 30, 7, 6, 0, '#efe0b8') // basilica block at the back of the piazza
+  addBox(x, 77, z, 4.6, 5, 4.6, 0, '#e8dcc0', 'wall') // belfry 72..82
+  // pointed spire: 7 steps that hug a pyramid (half width 3.4 at 82 down to 0.4 at 98)
+  for (let k = 0; k < 7; k++) {
+    const y0 = 82 + 2.2 * k
+    addBox(x, y0 + 1.1, z, Math.max(0.5, 3.4 * (1 - (y0 - 82) / 16)), 1.1, Math.max(0.5, 3.4 * (1 - (y0 - 82) / 16)), 0, '#8fb9a0', 'spire')
+  }
+  addBox(-92, 7, -218, 30, 7, 6, 0, '#efe0b8', 'wall') // basilica block at the back of the piazza
   addBox(-92, 15, -218, 30, 1, 6, 0, '#a8452f')
-  addBox(-156, 6, -120, 6, 6, 40, 0, '#e0a3a0') // west side of the piazza
+  addBox(-156, 6, -120, 6, 6, 40, 0, '#e0a3a0', 'wall') // west side of the piazza
   addBox(-156, 13, -120, 6, 1, 40, 0, '#b5532f')
 }
 
@@ -307,6 +328,7 @@ function buildBridge(b: VeniceBridge) {
 veniceBridges.forEach(buildBridge)
 
 // mooring poles + moored boats along the canal
+let poleN = 0
 function moorings(line: Line, width: number, from: number, to: number) {
   const half = width / 2
   for (const side of [-1, 1]) {
@@ -318,12 +340,12 @@ function moorings(line: Line, width: number, from: number, to: number) {
         const p = at(line, s + t)
         if (inBridgeZone(p.x, p.z, 6)) continue
         const off = (half - 2.2) * side
-        parts.push({ c: { kind: 'cyl', x: p.x - p.tz * off, z: p.z + p.tx * off, r: 0.28, y0: BED_SIDE - 2, y1: 3 }, color: '#5a3d28' })
+        parts.push({ c: { kind: 'cyl', x: p.x - p.tz * off, z: p.z + p.tx * off, r: 0.28, y0: BED_SIDE - 2, y1: 3 }, color: poleN++ % 3 === 2 ? '#2a4f8f' : '#b8372c', role: 'pole' })
         if (withBoat && t === 14) {
           const o2 = (half - 4.2) * side
           const b = at(line, s + t + 3.5)
           if (!inBridgeZone(b.x, b.z, 8))
-            addBox(b.x - b.tz * o2, -0.15, b.z + b.tx * o2, 3.2, 0.5, 1.0, yawOf(b.tx, b.tz), pick(['#2f4a6b', '#b23a32', '#e8e1d0', '#2f6b4a']))
+            addBox(b.x - b.tz * o2, -0.15, b.z + b.tx * o2, 3.2, 0.5, 1.0, yawOf(b.tx, b.tz), pick(['#2f4a6b', '#b23a32', '#e8e1d0', '#2f6b4a']), 'boat')
         }
       }
       s += groupLen + 25 + rnd() * 40
@@ -380,7 +402,7 @@ export const venice: MapDef = {
     sunElevationDeg: 38,
     underwaterFog: { shallow: '#3a8a78', deep: '#12403c' },
   },
-  palette: { bed: '#7a7456', shore: '#b9a98a', land: '#cdbb98', rock: '#9a8a74' },
+  palette: { bed: '#6f6c52', shore: '#a89f8c', land: '#c2b59b', rock: '#9a8a74' },
   openSea: false,
   gates: veniceGates(),
   route: veniceGrandPath,

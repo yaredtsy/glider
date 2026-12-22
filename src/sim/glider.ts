@@ -737,8 +737,9 @@ export class Glider implements TowedBody {
       const wetK = clamp(this.wet, 0, 1)
       T.addScaledVector(_m.set(1, 0, 0).applyQuaternion(b.quat), c.skimTrimK * wetK * (c.skimTrimDeg * DEG - this.pitchAngle) - c.skimTrimDamp * wetK * _wl.x)
     }
-    // a committed self-dive that is past half way into the dive pose is a folded entry (the closing wings are no slab), never a wipeout
-    if (anyWet && !this.crashed && !(this.selfDive && this.rider.dive > 0.5)) {
+    // the player is diving (S held, or the boat is under water) and the wings are already folding: never a wipeout, however fast the entry.
+    // At speed the water arrives before the fold (dive.time) is done.
+    if (anyWet && !this.crashed && !this.diving) {
       const vRelY = b.vel.y - wcy
       const speed = Math.hypot(rvx, vRelY, rvz)
       // only a HARD entry is a wipeout: a fast sink, a nose-first dive, a steep bank with a wingtip in, or going under.
@@ -747,9 +748,14 @@ export class Glider implements TowedBody {
       else if (this.pitchAngle < -c.crashNoseDeg * DEG && speed > 3) this.crash('tumble')
       else if (tipWet && Math.abs(this.bank) > c.crashBankDeg * DEG && speed > c.crashWingSpeed) this.crash('wing')
       else if (this.altitude < -c.crashSubmerge) this.crash('impact')
-      // the dive is on (boat under water, or the rider mid fold) and the wings are not folded: an open wing slamming in is a wipeout at a lower sink rate
+      // boat under water with the fold not started, or the wings still reopening: an open wing slamming in is a wipeout at a lower sink rate
       else if ((this.boatUnder || this.rider.dive > 0.05) && vRelY < -config.glider.underwater.crashEntrySink) this.crash('impact')
     }
+  }
+
+  /** a dive the player asked for is on: the wings are folding or folded */
+  get diving() {
+    return this.rider.diveTarget > 0.5 && this.rider.dive > 0.05
   }
 
   /** Hit a map obstacle (collide.ts): a wipeout. */

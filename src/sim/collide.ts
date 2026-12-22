@@ -9,7 +9,7 @@ import type { TowBoat } from './towboat'
  * Everything is a sphere test: `Collision.sphere(p, r, out)` finds the deepest penetration of a sphere against the
  * ground height field (banks above the waterline are walls) and every collider near it (uniform XZ grid).
  *  - boat: hull sample points -> positional push-out + impulse (restitution, friction). A hit is a bump, never a crash.
- *  - glider: rider body + both wingtips -> `glider.hitObstacle()` (crash reason 'obstacle').
+ *  - glider: rider body + both wingtips -> `glider.hitObstacle()` (crash reason 'obstacle'); a diving rider slides along the bed instead.
  */
 export interface Hit {
   /** unit normal pointing out of the solid */
@@ -116,6 +116,18 @@ export class Collision {
   sphere(p: Vector3, r: number, out: Hit): boolean {
     out.depth = 0
     this.terrain(p, r, out)
+    return this.solids(p, r, out)
+  }
+
+  /** The terrain only (bed and banks). */
+  bed(p: Vector3, r: number, out: Hit): boolean {
+    out.depth = 0
+    this.terrain(p, r, out)
+    return out.depth > 0
+  }
+
+  /** The colliders only; keeps `out` when it is already deeper. */
+  solids(p: Vector3, r: number, out: Hit): boolean {
     const grid = this.grid
     if (!grid) return out.depth > 0
     grid.find(p.x, p.z)
@@ -332,12 +344,29 @@ export function collideBoat(col: Collision, boat: TowBoat): void {
   }
 }
 
+/** a diving rider below this height (m) slides along the ground instead of crashing on it (the water surface plus a wave) */
+const SLED_TOP = 0.8
+/** a glider sphere against the world; `solidsOnly` skips the terrain */
+function hits(col: Collision, p: Vector3, r: number, solidsOnly: boolean): boolean {
+  if (!solidsOnly) return col.sphere(p, r, _hit)
+  _hit.depth = 0
+  return col.solids(p, r, _hit)
+}
+
 /** Rider body + both wingtips against the world. Returns true when the glider hit something (and crashes it). */
 export function collideGlider(col: Collision, g: Glider): boolean {
   if (!g.active || g.crashed || g.kinematic) return false
   const b = g.body
   const cc = config.collision
-  if (col.sphere(b.pos, cc.riderRadius, _hit)) {
+  // a diving rider is a sled on the bed and the banks: it slides along them, no wipeout. Solids (piers, poles, trunks) still are one.
+  const sled = g.diving && b.pos.y < SLED_TOP
+  if (sled && col.bed(b.pos, cc.riderRadius, _hit)) {
+    const n = _hit.n
+    b.pos.addScaledVector(n, _hit.depth)
+    const vn = b.vel.dot(n)
+    if (vn < 0) b.vel.addScaledVector(n, -vn)
+  }
+  if (hits(col, b.pos, cc.riderRadius, sled)) {
     g.hitObstacle()
     return true
   }
@@ -346,7 +375,7 @@ export function collideGlider(col: Collision, g: Glider): boolean {
   for (let s = -1; s <= 1; s += 2) {
     _r.set(s * cc.wingHalfSpan * f - g.cg.x, 0.15 - g.cg.y, 0.1 - g.cg.z).applyQuaternion(b.quat)
     _w.copy(b.pos).add(_r)
-    if (col.sphere(_w, cc.wingtipRadius, _hit)) {
+    if (hits(col, _w, cc.wingtipRadius, sled)) {
       g.hitObstacle()
       return true
     }

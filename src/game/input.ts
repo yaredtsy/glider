@@ -6,6 +6,9 @@
  * - Frame-level hotkeys use `consumePressed(code)`.
  * - `input.endFrame()` clears per-frame wheel only; mouse deltas are consumed with `takeMouse()`.
  */
+/** keys the game uses: with Ctrl held (shooting) the browser's own shortcut for them (Ctrl+S save, Ctrl+D bookmark, Ctrl+F find, ...) is blocked */
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyX', 'KeyC', 'KeyM', 'KeyP', 'KeyG', 'KeyH', 'KeyK', 'Space', 'Backquote'])
+
 class Input {
   private held = new Set<string>()
   private pressed = new Set<string>()
@@ -65,6 +68,8 @@ class Input {
       if (!this.held.has(e.code)) this.pressed.add(e.code)
       this.held.add(e.code)
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
+      // Ctrl + a game key: no browser shortcut. Ctrl+R (reload) and Ctrl+Shift+I / J / C (devtools) are left alone.
+      else if (e.ctrlKey && !e.metaKey && GAME_KEYS.has(e.code) && !(e.shiftKey && e.code === 'KeyC')) e.preventDefault()
     }
     const onKeyUp = (e: KeyboardEvent) => {
       this.held.delete(e.code)
@@ -78,6 +83,19 @@ class Input {
     }
     const onWheel = (e: WheelEvent) => {
       this.wheel += e.deltaY
+    }
+    // Ctrl + wheel is the browser page zoom: block it
+    const onZoomWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault()
+    }
+    // Ctrl+W closes the tab and a page cannot block that, only ask. Only while a Ctrl key is held and no reload key is (Ctrl+R / F5 / Cmd+R),
+    // so normal navigation, reloads and link clicks never prompt.
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const h = this.held
+      const ctrl = h.has('ControlLeft') || h.has('ControlRight')
+      if (!ctrl || h.has('KeyR') || h.has('F5') || h.has('MetaLeft') || h.has('MetaRight')) return
+      e.preventDefault()
+      e.returnValue = ''
     }
     const onLockChange = () => {
       this.locked = document.pointerLockElement === this.target
@@ -99,6 +117,8 @@ class Input {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
+    window.addEventListener('wheel', onZoomWheel, { passive: false })
+    window.addEventListener('beforeunload', onBeforeUnload)
     window.addEventListener('mousemove', onMove)
     el.addEventListener('mousedown', onDown)
     window.addEventListener('mouseup', onUp)
@@ -110,6 +130,8 @@ class Input {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
+      window.removeEventListener('wheel', onZoomWheel)
+      window.removeEventListener('beforeunload', onBeforeUnload)
       window.removeEventListener('mousemove', onMove)
       el.removeEventListener('mousedown', onDown)
       window.removeEventListener('mouseup', onUp)

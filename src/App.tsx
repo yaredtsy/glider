@@ -19,6 +19,7 @@ import { RopeMesh } from './render/RopeMesh'
 import { RiderGliderRig } from './render/RiderGliderRig'
 import { TowBoatMesh } from './render/TowBoatMesh'
 import { TestKiteMesh } from './render/TestKiteMesh'
+import { Shooting } from './render/Shooting'
 import { WaterFx } from './render/WaterFx'
 import { Underwater } from './render/Underwater'
 import { UnderwaterFx } from './render/UnderwaterFx'
@@ -65,6 +66,7 @@ export default function App() {
           <RopeMesh />
           <TestKiteMesh />
           <WaterFx />
+          <Shooting />
           <CameraRig mode={cameraMode} />
           <CamOverride />
           <Underwater />

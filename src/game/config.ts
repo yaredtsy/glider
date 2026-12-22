@@ -1011,6 +1011,36 @@ export const config = {
     /** a fly gate also counts when the glider passes within this margin (m) outside its rectangle */
     flyMargin: 1.5,
   },
+  /** shooting (src/sim/shooting.ts) */
+  shooting: {
+    /** seconds between shots while the fire key is held */
+    fireInterval: 0.18,
+    /** muzzle speed in air / under water (m/s), plus the shooter's own speed along the shot */
+    muzzleSpeed: 160,
+    muzzleSpeedWater: 80,
+    /** a bolt entering the water keeps this share of its speed */
+    waterEntryKeep: 0.5,
+    /** bolt life (s); it burns this many times faster under water */
+    boltLife: 1.7,
+    boltLifeWaterRate: 1.5,
+    /**
+     * aim assist: half angle (deg) of the lock cone; lock range (m) in air / shooter under water / from the air at an under-water target.
+     * Tuned with shootingRun.test.ts: at 25 deg and 90 m a run with the fire key held and no aiming cleared all 12 targets.
+     */
+    lockConeDeg: 12,
+    lockRange: 200,
+    lockRangeWater: 90,
+    lockRangeIntoWater: 45,
+    /** how much distance counts against the angle when choosing the lock (0 = angle only) */
+    lockDistWeight: 1.5,
+    /** the lock is re-evaluated every this many sim steps */
+    lockEvery: 6,
+    /** hit tolerance added to a target's radius (m) */
+    hitMargin: 0.4,
+    /** points per target */
+    scoreAir: 100,
+    scoreWater: 150,
+  },
   debug: {
     showLeva: false,
     /** draw the map colliders as wireframes */

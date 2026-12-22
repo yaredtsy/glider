@@ -316,3 +316,8 @@ in the pilot layer and move control surfaces.
 - Every visual stage ends with `npm run shots`, and the PNGs go to the user before moving on.
 - `npm test` and `npx tsc -b` must pass at the end of every stage (known failure at the start of this
   work: the responsiveness snatch test, peak 4873 N vs limit 4800 N; it is not part of this feature).
+
+**Fast dive fix (2026-12-22, user: "when I am moving and dive it says wiped").** Two causes, both reproduced: at speed the water arrived before the fold (0.8 s) was done
+(`impact` at 8-14 m/s sink with dive 0.46-0.83), and a diving rider touching the bed counted as an `obstacle`. Now `glider.diving` (fold target on and started) switches the
+water crash tests off, and a diving rider slides along the bed and banks (`collideGlider`, terrain only; piers, poles and trunks still crash). Open wings with no dive under way crash
+as before. The HUD names the reason for every wipeout. Tests: `fastDive.test.ts`.

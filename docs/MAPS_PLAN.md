@@ -193,3 +193,67 @@ parallel after M1.
   roll on A / D to keep the glider on the route line, boat dive with Down for dive gates): all three maps run start to finish, every gate in order, 0 missed, no crash
   (venice 35 s, amazon 52 s, fjord 46 s). The autopilot needs the roll control: hands-off the glider swings up to 35 m sideways behind the boat.
   Known: the autopilot passes the dive gates with the boat (the glider skims the surface meanwhile); a human on a long rope in Venice will miss fly gates on the bends (the penalty applies, no softlock).
+- **M6 done** (shooting + targets). `src/sim/shooting.ts` `Shooter` (`world.shooter`, stepped in `world.step` after the gates, reset with `world.reset` / `setMap`): glider fires while active
+  and not crashed, else the boat (also when only the boat has a lock); lock = best angle + distance score (`lockDistWeight`) inside a 12 deg cone, 200 m (90 m under water, 45 m from the air into the water), line of sight sampled with `Collision.sphere` every 6 steps
+  and at each shot; bolt pool 32, 160 m/s (80 under water, half speed kept on entering the water, shorter life under water), 1 m substeps vs terrain / colliders, swept vs targets; firing never touches a body.
+  `src/sim/maps/targets.ts` `targetsFor(mapId)`: 6 air + 6 water per map (also `sea`), alternating along the route, 8-18 m off it, searched along the route until clear of ground, colliders (+2.5 m), gates (+3 m), surface and bed (1.5 m, bob included).
+  Tunables `config.shooting` (no leva panel). Keys: `controls.ts` `FIRE_KEYS` (Ctrl either side, F; held or pressed this step); `input.ts`: Ctrl + game key `preventDefault` (not R, not Ctrl+Shift+C), Ctrl+wheel zoom blocked,
+  `beforeunload` only while Ctrl is held and no R / F5 / Meta is. Render `src/render/Shooting.tsx` (mounted in App): bullseye / sphere + ring + tether + surface float and halo, instanced bolts, spark + ring bursts, lock brackets
+  (`depthTest` off, constant screen size) or a faint aim dot; materials are unfogged Basic (visible at 150 m in the Amazon fog and under water). HUD `TargetHud` (`TARGETS above a/6 under w/6 score`, ALL TARGETS DOWN), `Ctrl / F shoot` in the key line.
+  `scripts/shots.mjs` got `exec=<page js>&wait2=<ms>`. Tests: `shooting.test.ts` (17), `shootingRun.test.ts` (3: gate runs with fire held and no aiming get 5-6 air and 2-3 water targets; the first tuning, 25 deg / 90 m, cleared all 12).
+  Real Ctrl / F / R key presses checked in headless Chrome. Not verified: the beforeunload prompt itself.
+
+## 5. Stage M6 — shooting + targets (user, 2026-12-22: "Ctrl shoots; targets above the water and inside the water")
+
+New files: `src/sim/shooting.ts` (pure, no allocation per step), `src/sim/maps/targets.ts`, `src/render/Shooting.tsx`, `src/sim/__tests__/shooting.test.ts`.
+
+- **Keys** (`controls.ts`): fire = `ControlLeft` / `ControlRight`, plus **`F`** as the alternative. `PlayerInput.fire = held || pressed this step` (a quick
+  tap is never lost); held = auto-fire. Why F too: macOS takes Ctrl + arrows (switches desktops) before the page sees it, and the arrows steer the boat.
+  `input.ts`: `preventDefault` for the game's own keys while Ctrl is down (Ctrl+S / D / A / E / F / P ...; leave Ctrl+R and the devtools keys alone), stop Ctrl+wheel
+  page zoom, and a `beforeunload` guard that only asks while a Ctrl key is held (Ctrl+W on Windows / Linux closes the tab, W is pitch).
+  Update the stale "Not Ctrl" comment only where it needs it (the throttle still is not Ctrl).
+- **Who fires**: the glider / rider when it is active and not crashed, else the boat. If the glider has no lock but the boat has one (boat diving,
+  glider skimming above) the boat fires. No firing while CRASHED.
+- **Aim**: there is no mouse aim, so there is aim assist. The lock is the live target with the smallest angle to the body's forward (-Z) inside a cone
+  (`lockConeDeg` 12) and range (`lockRange` ~200 m in air, `lockRangeWater` 90 m under water, `lockRangeIntoWater` 45 m from the air at an under-water target), with a clear line of sight
+  (sampled with `Collision.sphere`; refresh the lock every ~6 steps, not every step). With a lock the bolt goes straight at it, else straight ahead.
+- **Bolts**: pool of ~32; muzzle speed ~160 m/s + the body's own forward speed; slower under water (~80 m/s) with a shorter life; they cross the surface both ways.
+  Swept test against targets (segment vs sphere, target r + small margin); terrain / colliders stop them (substep <= ~1 m). `fireInterval` 0.18 s.
+- **Targets**: `{ x, y, z, r, kind: 'air' | 'water' }`, `targetsFor(mapId)`. 12 per map INCLUDING the open sea: 6 above the water (heights 4-28 m, some low
+  enough for the boat to hit from the deck) and 6 under water, in route order, alternating, offset 6-18 m sideways from the route so they never sit in
+  a gate or on the boat's line. Under-water ones keep >= 1.5 m to the bed and to the surface. Gentle bob in the sim (deterministic from `world.time`).
+  A hit pops it (+100 air, +150 water); `R` / map change restores all. `world.shooter` is stepped in `world.step` after the collisions, reset in `world.reset`.
+- **Render**: air target = red / white bullseye balloon-like disc that faces the camera, r ~1.6 m, readable from 150 m; water target = glowing cyan / orange sphere with
+  a ring + a thin tether up to a small float on the surface, so the player sees from above where to dive. Bolts = instanced bright streaks. A hit = short particle
+  burst + expanding ring. The locked target gets a bracket reticle drawn over everything (constant screen size); no lock = a faint dot on the aim line.
+  Everything must be visible under water too (check how `Underwater.tsx` handles fog / materials).
+- **HUD**: `TARGETS  above 2/6 · under 1/6   350` near the gate counter without overlapping it or the flight panel at 960x540 and 640x400 (also on the sea map, which has no gates);
+  "ALL TARGETS DOWN" when done; add `Ctrl / F shoot` to the key line.
+- **Tests**: every target clear of ground / colliders / gate rects and on the right side of the surface, 6 + 6 on all four maps; key mapping; fire rate; a shot at an air target pops it;
+  boat under water pops a water target; a shot from the air into the water works; a wall between = no lock and the bolt stops; reset restores; flight / boat physics unchanged by firing.
+
+## 6. Stage M7 — nicer maps (user: "improve the maps a little bit")
+
+Looks only: gates, routes, water, channel shapes and the clear paths stay. Same low-poly flat-shaded style, no external assets, instanced / merged; draw calls per map +15 at most,
+triangles per map < 600 k. All existing tests pass unchanged (a deliberate collider change must keep the autopilot runs clean). Seeded random sequences: do not
+insert `rnd()` calls into the existing sequence (use a separate generator), or the whole city reshuffles.
+
+- **Venice**: today flat blank boxes on bare sand. Facade windows with shutters + a darker ground floor with doors, done in the wall material (`onBeforeCompile`, metric facade
+  coordinates from the instance scale: no extra geometry); hipped tile roofs instead of flat red lids (the roof collider grows to match, about 60 % of the peak);
+  a pointed campanile; stone quay edge along the canals and a paving pattern on the land instead of sand; low bridge with a real arch look; red / white and blue / white striped
+  mooring poles; gondola-shaped boats; a few lamp posts, awnings or trees on the piazza and quays.
+- **Amazon**: canopies of 2-3 merged blobs instead of one, with light tops and dark undersides; palms and bushes / ferns at the water's edge (hides the bare lawn and the
+  stick trunks), lily pads near the banks, hanging vines on the giants' branches, darker earthy forest floor with patches.
+- **Fjord**: horizontal rock strata + facets on the cliffs, snow that follows height and slope, green moss / grass low down, shoreline boulders, more pines on the ledges; the waterfall has a
+  hole half way (it dips into the cliff): fix it, widen it a little, add mist at the foot; windows and white trim on the village houses.
+- Anything visual that stands in the flight or boat corridor needs a collider; decoration elsewhere does not.
+
+**M7 done (looks only; gates, routes, spawn, channels and water depth unchanged; city layout unchanged: new decoration uses its own generators).**
+Shared: `render/maps/shaders.ts` (facade / roof / rock materials and the terrain patches, all procedural and faded with the pixel footprint), `geo.ts` (merged-piece helper), `veniceDeco.ts` / `amazonDeco.ts` (render-only decoration data). Venice: facade windows, shutters, doors and cornices in the wall material; hip roofs
+(roof collider = box of ~55 % of the peak); pointed campanile (7-step spire collider hugging a pyramid); stone quay, paving + piazza checker in the terrain shader; segmental arch rings on the low bridge (kept above the 4 m clearance line);
+striped mooring poles, gondola hulls inside the boat boxes, chimneys, lamps, piazza trees. Amazon: 2-4 blob canopies with light tops and dark undersides, bank bushes / palms / lily pads (no colliders), vines under the high branches (<= 2.5 m), darker
+patchy forest floor. Fjord: strata, snow by height and slope and moss in the terrain shader (flat-shaded terrain), the ridge term now eases in over 150-200 m (a hard switch at 150 m cut the step that made the waterfall "hole"), waterfall ribbon built clear
+of the cliff, 22 m wide, soft edges, mist and foam at the foot, village walls with windows + white trim, snow-capped gable roofs, more pines, shore boulders, rock-strata arch. Numbers (window.__gl, whole scene incl. sea / targets): colliders Venice 1444, Amazon 399, Fjord 35;
+Amazon scene about 560 k triangles (sea baseline 443 k is in the 1.0 M total), Venice about +25 k, Fjord about +20 k; meshes added: Venice +8, Amazon +4, Fjord fewer than before (village 13 -> 3).
+  Review pass (fjord): rock / moss colours brought to linear (they washed out in the fog), smooth normals with a 40 % facet share above 6 m instead of full flat
+  shading (dark spikes at the waterline), clumps of pines on the cliffs up to 120 m (kept off the waterfall).

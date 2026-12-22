@@ -61,6 +61,12 @@ export interface HudState {
   gateNextDist: number
   /** best time on this map (s, 0 = none) */
   gateBest: number
+  /** shooting: targets down / total (above the water, under it) and the score (`tgtTotal` 0: none) */
+  tgtAirDown: number
+  tgtAirTotal: number
+  tgtWaterDown: number
+  tgtWaterTotal: number
+  tgtScore: number
   set: (p: Partial<Omit<HudState, 'set'>>) => void
 }
 
@@ -106,6 +112,11 @@ export const useHud = create<HudState>((set) => ({
   gateNext: '',
   gateNextDist: 0,
   gateBest: 0,
+  tgtAirDown: 0,
+  tgtAirTotal: 0,
+  tgtWaterDown: 0,
+  tgtWaterTotal: 0,
+  tgtScore: 0,
   set: (p) => set(p),
 }))
 

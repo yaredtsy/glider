@@ -1,6 +1,6 @@
 // Headless screenshots of preview.html. Usage: npm run shots -- [name:query ...]
 // e.g. npm run shots -- mine:sheet=views\&fold=1\&dive=1   (default set when no args)
-// Game shots: name:app=1&map=<sea|venice|amazon|fjord>&wait=8000[&hud=1][&cam=x,y,z,lx,ly,lz (camera position, look-at)][&w=640&h=400][&colliders=1 (draw collider wireframes)]
+// Game shots: name:app=1&map=<sea|venice|amazon|fjord>&wait=8000[&hud=1][&cam=x,y,z,lx,ly,lz (camera position, look-at)][&w=640&h=400][&colliders=1 (draw collider wireframes)][&exec=<page js>&wait2=3000]
 import { createServer } from 'vite'
 import puppeteer from 'puppeteer-core'
 import { mkdirSync } from 'node:fs'
@@ -43,6 +43,11 @@ try {
       await page.goto(`${url}?${query}`)
       await page.waitForFunction('window.__gl !== undefined', { timeout: 60000 })
       await new Promise((r) => setTimeout(r, +(q.get('wait') ?? 10000)))
+      // exec=<js> runs page-side after the wait (an async function body; `await import('/src/sim/world.ts')` works), then wait2 ms more
+      if (q.get('exec')) {
+        await page.evaluate(`(async () => {${q.get('exec')}})()`)
+        await new Promise((r) => setTimeout(r, +(q.get('wait2') ?? 3000)))
+      }
       if (q.get('colliders') === '1') await page.evaluate(() => (window.__cfg.debug.showColliders = true))
       if (q.get('hud') !== '1') {
         await page.evaluate(() => {
