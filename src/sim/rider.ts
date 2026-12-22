@@ -1,5 +1,6 @@
 import { MathUtils, Vector3 } from 'three'
 import { config } from '../game/config'
+import { diveEase } from './gliderKinematics'
 import type { TowBoat } from './towboat'
 
 export type RiderMode = 'onBoard'
@@ -34,6 +35,9 @@ export class RiderState {
   /** 0 = standing upright, 1 = prone flight */
   pose = 0
   poseTarget = 0
+  /** 0 = flying wing shape, 1 = dive (water-cutting) shape. Visual only for now. */
+  dive = 0
+  diveTarget = 0
   /** -1..1 leg swing (+ = feet to the right) */
   lean = 0
   /** -1..1 elevon commands for the leg-mounted empennage (Phase 5 drives these). pitch + = trailing edge down */
@@ -79,6 +83,7 @@ export class RiderState {
   reset() {
     this.fold = this.foldTarget = 0
     this.pose = this.poseTarget = 0
+    this.dive = this.diveTarget = 0
     this.lean = 0
     this.pitch = this.roll = 0
     this.leanCmd = this.pitchCmd = this.rollCmd = 0
@@ -101,12 +106,15 @@ export class RiderState {
   toggleFold() {
     this.foldTarget = this.foldTarget > 0.5 ? 0 : 1
   }
+  toggleDive() {
+    this.diveTarget = this.diveTarget > 0.5 ? 0 : 1
+  }
   togglePose() {
     this.poseTarget = this.poseTarget > 0.5 ? 0 : 1
   }
 
   /** Current grip points (glider frame) for the blended arm pose. */
-  private updateAttachments() {
+  updateAttachments() {
     const r = config.rider
     const e = this.poseEased
     this.mountPoint.fromArray(r.mountPoint)
@@ -120,6 +128,16 @@ export class RiderState {
       MathUtils.lerp(r.gripStand[1][1], r.gripProne[1][1], e),
       MathUtils.lerp(r.gripStand[1][2], r.gripProne[1][2], e),
     )
+    if (this.dive > 0) {
+      const d = diveEase(this.dive)
+      const t = config.glider.dive.body.gripTuck
+      this.gripLeft.x += (t[0][0] - this.gripLeft.x) * d
+      this.gripLeft.y += (t[0][1] - this.gripLeft.y) * d
+      this.gripLeft.z += (t[0][2] - this.gripLeft.z) * d
+      this.gripRight.x += (t[1][0] - this.gripRight.x) * d
+      this.gripRight.y += (t[1][1] - this.gripRight.y) * d
+      this.gripRight.z += (t[1][2] - this.gripRight.z) * d
+    }
   }
 
   step(dt: number, boat: TowBoat) {
@@ -129,8 +147,10 @@ export class RiderState {
     // fold / pose animation
     this.fold = approach(this.fold, this.foldTarget, 1 / Math.max(0.05, config.glider.foldTime), dt)
     this.pose = approach(this.pose, this.poseTarget, 1 / Math.max(0.05, r.poseTime), dt)
+    this.dive = approach(this.dive, this.diveTarget, 1 / Math.max(0.05, config.glider.dive.time), dt)
     if (pv.foldOverride >= 0) this.fold = clamp(pv.foldOverride, 0, 1)
     if (pv.poseOverride >= 0) this.pose = clamp(pv.poseOverride, 0, 1)
+    if (pv.diveOverride >= 0) this.dive = clamp(pv.diveOverride, 0, 1)
     const leanTarget = pv.useLeanOverride ? clamp(pv.leanOverride, -1, 1) : this.leanCmd
     this.lean += (leanTarget - this.lean) * damp(r.leanRate, dt)
     const pitchTarget = pv.usePitchOverride ? clamp(pv.pitchOverride, -1, 1) : this.pitchCmd

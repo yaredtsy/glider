@@ -1,6 +1,9 @@
 import type { CSSProperties } from 'react'
 import { config } from '../game/config'
+import { switchMap } from '../game/maps'
+import { fmtTime } from '../game/bestTimes'
 import { useGame, useHud } from '../game/store'
+import { MAP_IDS, MAPS } from '../sim/maps'
 
 const FONT = '"Avenir Next Condensed", "DIN Condensed", "Bahnschrift", "Barlow Condensed", "Segoe UI", system-ui, sans-serif'
 
@@ -283,7 +286,7 @@ function Flight() {
             letterSpacing: '.2em',
           }}
         >
-          Low speed: hold ↑
+          Low speed: hold Right Shift
         </div>
       )}
     </div>
@@ -313,9 +316,77 @@ function SpeedWarning() {
           animation: splash ? 'none' : 'towlineFlash .55s steps(1) infinite',
         }}
       >
-        {splash ? 'SPLASHDOWN' : 'SPEED UP — HOLD ↑'}
+        {splash ? 'SPLASHDOWN' : 'SPEED UP — HOLD RIGHT SHIFT'}
       </div>
-      {splash && <div style={{ ...label, fontSize: 16, color: '#eaf4fb', marginTop: 8, letterSpacing: '.22em' }}>Hold ↑ to take off</div>}
+      {splash && <div style={{ ...label, fontSize: 16, color: '#eaf4fb', marginTop: 8, letterSpacing: '.22em' }}>Hold Right Shift to take off</div>}
+    </div>
+  )
+}
+
+/** Map picker, top left under the FPS line (the M key cycles). Changing the map resets the run. */
+function MapPicker() {
+  const mapId = useGame((s) => s.mapId)
+  return (
+    <div style={{ ...base, top: 30, left: 14, display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start', pointerEvents: 'auto' }}>
+      {MAP_IDS.map((id) => (
+        <button
+          key={id}
+          title={MAPS[id].name}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => switchMap(id)}
+          style={{
+            ...label,
+            fontFamily: FONT,
+            cursor: 'pointer',
+            padding: '1px 7px',
+            fontSize: 9,
+            letterSpacing: '.1em',
+            borderRadius: 999,
+            border: `1px solid ${id === mapId ? 'rgba(51,214,255,.8)' : 'rgba(255,255,255,.16)'}`,
+            color: id === mapId ? '#33d6ff' : '#9bbbd0',
+            background: id === mapId ? 'rgba(51,214,255,.14)' : 'rgba(8,15,24,.55)',
+          }}
+        >
+          {id}
+        </button>
+      ))}
+      <span style={{ ...label, fontSize: 10, opacity: 0.6 }}>M</span>
+    </div>
+  )
+}
+
+/** Gate counter, run timer and the finish line, top centre under the banner (only on maps with gates). */
+function GateHud() {
+  const total = useHud((s) => s.gateTotal)
+  const passed = useHud((s) => s.gatePassed)
+  const time = useHud((s) => s.gateTime)
+  const done = useHud((s) => s.gateFinished)
+  const best = useHud((s) => s.gateBest)
+  const missed = useHud((s) => s.gateMissed)
+  const next = useHud((s) => s.gateNext)
+  const nextDist = useHud((s) => s.gateNextDist)
+  if (total === 0) return null
+  return (
+    <div style={{ ...base, top: 130, left: '50%', transform: 'translateX(-50%)', textAlign: 'center', textShadow: '0 2px 10px rgba(0,0,0,.55)' }}>
+      {done ? (
+        <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: '.1em', color: '#ffd26a' }}>
+          FINISHED {fmtTime(time)}
+          {missed > 0 && <span style={{ fontSize: 15, fontWeight: 500, color: '#ff8a7a' }}> ({missed} missed, +{missed * config.gates.missPenalty} s)</span>}
+          {best > 0 && <span style={{ fontSize: 15, fontWeight: 500, color: '#cfe3f1' }}> (best {fmtTime(best)})</span>}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'baseline', justifyContent: 'center' }}>
+          <span style={{ fontSize: 20, fontWeight: 600, letterSpacing: '.08em', color: '#ffb12e' }}>Gates {passed}/{total}</span>
+          <span style={{ fontSize: 20, fontWeight: 600, color: '#ffffff' }}>{fmtTime(time)}</span>
+          {best > 0 && <span style={{ fontSize: 12, color: '#9bbbd0' }}>best {fmtTime(best)}</span>}
+          {missed > 0 && <span style={{ fontSize: 14, fontWeight: 600, color: '#ff8a7a' }}>{missed} missed</span>}
+        </div>
+      )}
+      {!done && next && (
+        <div style={{ marginTop: 2, fontSize: 17, fontWeight: 700, letterSpacing: '.1em', color: '#ffe3a1' }}>
+          NEXT: {next} <span style={{ fontSize: 13, fontWeight: 500, color: '#cfe3f1' }}>{nextDist} m</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -324,6 +395,7 @@ function SpeedWarning() {
 function Banner() {
   const state = useHud((s) => s.gameState)
   const prompt = useHud((s) => s.prompt)
+  const crashReason = useHud((s) => s.crashReason)
   const crashed = state === 'CRASHED'
   const text = crashed ? 'WIPEOUT' : prompt
   return (
@@ -342,6 +414,7 @@ function Banner() {
           {text}
         </div>
       )}
+      {crashed && crashReason === 'obstacle' && <div style={{ marginTop: 6, fontSize: 22, fontWeight: 600, letterSpacing: '.14em', color: '#ffd9d3' }}>Hit an obstacle</div>}
     </div>
   )
 }
@@ -355,10 +428,14 @@ export function Hud() {
   const throttle = useHud((s) => s.throttle)
   const steer = useHud((s) => s.steer)
   const planing = useHud((s) => s.planing)
+  const boatDepth = useHud((s) => s.boatDepth)
+  const ballastPct = useHud((s) => s.ballastPct)
   const wingFold = useHud((s) => s.wingFold)
   const wings = wingFold < 0.02 ? 'PACKED' : wingFold > 0.98 ? 'OPEN' : `${Math.round(wingFold * 100)}%`
   return (
     <>
+      <MapPicker />
+      <GateHud />
       <div style={{ ...base, top: 10, left: 14, fontSize: 12, letterSpacing: '.06em', color: '#cfe3f1', opacity: 0.75, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
         {fps} FPS · T {t.toFixed(1)} S · SEA {sea.toFixed(2)}
         {paused ? ' · PAUSED' : ''}
@@ -374,7 +451,7 @@ export function Hud() {
         </div>
         <div style={{ display: 'grid', gap: 9 }}>
           <div>
-            <div style={{ ...label, marginBottom: 4 }}>Throttle (hold ↑)</div>
+            <div style={{ ...label, marginBottom: 4 }}>Throttle (hold R-Shift)</div>
             <Bar value={throttle} />
           </div>
           <div>
@@ -382,6 +459,13 @@ export function Hud() {
             <SteerIndicator value={steer} />
           </div>
         </div>
+        {(boatDepth > 0.2 || ballastPct > 0) && (
+          <div style={{ textAlign: 'center', minWidth: 80 }}>
+            <div style={{ fontSize: 34, lineHeight: 0.95, fontWeight: 600 }}>{boatDepth.toFixed(1)}</div>
+            <div style={label}>depth m</div>
+            <div style={{ ...label, marginTop: 4 }}>ballast {ballastPct}%</div>
+          </div>
+        )}
         <div
           style={{
             ...label,
@@ -416,7 +500,7 @@ export function Hud() {
       <RopeHelper />
 
       <div style={{ ...base, bottom: 10, left: 14, fontSize: 12, letterSpacing: '.05em', color: '#cfe3f1', opacity: 0.7, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}>
-        W/S pitch (hands-off holds altitude) · A/D turn · hold ↑ accelerate · ↓ brake · ←→ boat steer · Q/E rope out/in · Space launch/land · C camera · R reset
+        W/S pitch (hands-off holds altitude) · A/D turn · hold Right Shift accelerate · Left Shift / X brake + reverse · ←→ boat steer · ↓ dive · ↑ climb · Q/E rope out/in · Space launch/land · C camera · M map · R reset
       </div>
     </>
   )

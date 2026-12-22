@@ -8,7 +8,9 @@ import { loop } from '../game/loop'
 import type { CameraMode } from '../game/store'
 import { heightAt } from '../sim/waves'
 import { world } from '../sim/world'
+import { seabedHeightAt } from '../sim/seabed'
 import { riderView } from './riderView'
+import { uwConfig } from './underwaterConfig'
 
 const _pos = new Vector3()
 const _fwd = new Vector3()
@@ -100,13 +102,17 @@ interface Focus {
   /** heading (unit, xz) used when the velocity is too small to define one */
   hx: number
   hz: number
+  /** the body's nose direction (unit, 3D), used by the under-water path direction */
+  nx: number
+  ny: number
+  nz: number
   /** bank / lean (rad, + = right side down) */
   bank: number
   speed: number
   /** rope tension, 0..1 of the maximum */
   tension: number
 }
-const mkFocus = (): Focus => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, hx: 0, hz: -1, bank: 0, speed: 0, tension: 0 })
+const mkFocus = (): Focus => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, hx: 0, hz: -1, nx: 0, ny: 0, nz: -1, bank: 0, speed: 0, tension: 0 })
 type CineParams = typeof config.followCam
 
 class ChaseState {
@@ -123,6 +129,9 @@ class ChaseState {
   fov = mkSpr(60)
   pull = mkSpr()
   boatW = mkSpr()
+  /** dive mode: how submerged the followed body is (0..1, smoothed) and the smoothed pitch of its path (rad) */
+  sub = 0
+  pitch = mkSpr()
   pullI = 0
   raise = 0
   rawYaw = 0
@@ -164,6 +173,10 @@ const _d1 = new Vector3()
 const _d2 = new Vector3()
 const _view = new Vector3()
 const _up = new Vector3()
+const smooth01 = (x: number) => {
+  const t = clamp(x, 0, 1)
+  return t * t * (3 - 2 * t)
+}
 
 /**
  * The cinematic chase solver shared by the boat and glider cameras.
@@ -209,6 +222,8 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
     st.pullI = 0
     st.roll.x = st.roll.v = 0
     st.boatW.x = st.boatW.v = 0
+    st.sub = 0
+    st.pitch.x = st.pitch.v = 0
     st.fov.x = cam.fov
     st.fov.v = 0
     st.kick = 0
@@ -229,6 +244,36 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
   st.headingRate += (rate - st.headingRate) * damp(4, dt)
   const yaw0 = springAngle(st.yaw, targetYaw, p.headingStiff, dt)
   spring(st.anchorY, f.y, p.heightStiff, dt)
+
+  // ---- dive mode: how submerged the followed body is. 0 = exactly the above-water camera below.
+  const cu = uwConfig.cam
+  const subT = smooth01((heightAt(f.x, f.z, t) - f.y - cu.startDepth) / cu.rampDepth)
+  st.sub += (subT - st.sub) * damp(cu.subRate, dt)
+  if (subT === 0 && st.sub < 1e-3) st.sub = 0
+  const sub = st.sub
+  // path direction: velocity blended with the nose, pitch smoothed by a critically damped spring (kept at 0 above water)
+  let upx = 0
+  let upy = 1
+  let upz = 0
+  let dpx = 0
+  let dpy = 0
+  let dpz = 0
+  if (sub > 0) {
+    let dx = f.nx
+    let dy = f.ny
+    let dz = f.nz
+    const vs = Math.hypot(f.vx, f.vy, f.vz)
+    if (vs > cu.minSpeed) {
+      const w = 1 - cu.noseBlend
+      dx = (f.vx / vs) * w + f.nx * cu.noseBlend
+      dy = (f.vy / vs) * w + f.ny * cu.noseBlend
+      dz = (f.vz / vs) * w + f.nz * cu.noseBlend
+    }
+    const lim = cu.maxPitchDeg * DEG
+    spring(st.pitch, clamp(Math.atan2(dy, Math.hypot(dx, dz)), -lim, lim), cu.pitchOmega, dt)
+  } else {
+    st.pitch.x = st.pitch.v = 0
+  }
 
   // ---- launch kick
   if (gstate !== st.lastGState) {
@@ -253,13 +298,37 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
   const swing = clamp(st.headingRate * p.turnSwing, -p.swingMax, p.swingMax)
   const horiz = p.distance * Math.cos(st.orbitPitch) + st.pull.x
   const vert = p.height + p.distance * Math.sin(st.orbitPitch)
-  spring(st.offX, -fx * horiz - fz * swing, p.posStiff, dt)
-  spring(st.offZ, -fz * horiz + fx * swing, p.posStiff, dt)
-  spring(st.offY, vert + st.raise, p.posStiff, dt)
+  let tOffX = -fx * horiz - fz * swing
+  let tOffY = vert + st.raise
+  let tOffZ = -fz * horiz + fx * swing
+  if (sub > 0) {
+    // under water: sit behind the body along its path in 3D (d = path direction, u = its "up"), pitching with it
+    const cpt = Math.cos(st.pitch.x)
+    const spt = Math.sin(st.pitch.x)
+    dpx = fx * cpt
+    dpy = spt
+    dpz = fz * cpt
+    upx = -fx * spt
+    upy = cpt
+    upz = -fz * spt
+    tOffX += (-dpx * cu.distance + upx * cu.lift - tOffX) * sub
+    tOffY += (-dpy * cu.distance + upy * cu.lift - tOffY) * sub
+    tOffZ += (-dpz * cu.distance + upz * cu.lift - tOffZ) * sub
+  }
+  spring(st.offX, tOffX, p.posStiff, dt)
+  spring(st.offZ, tOffZ, p.posStiff, dt)
+  spring(st.offY, tOffY, p.posStiff, dt)
   const cx = f.x + st.offX.x
   const cz = f.z + st.offZ.x
-  const cy0 = st.anchorY.x + st.offY.x
-  const cy = softFloor(cy0, heightAt(cx, cz, t) + p.minClearance, config.camera.waterSoftness)
+  // under water the height anchor is rigid (a 60 degree dive outruns the lagging anchor)
+  const ay = st.anchorY.x + (f.y - st.anchorY.x) * sub
+  const cy0 = ay + st.offY.x
+  let cy = softFloor(cy0, heightAt(cx, cz, t) + p.minClearance, config.camera.waterSoftness)
+  if (sub > 0) {
+    // the surface floor only applies while the subject is above water; under water the camera keeps off the sea floor instead
+    const cyU = softFloor(cy0, seabedHeightAt(cx, cz) + cu.floorClearance, 1.5)
+    cy += (cyU - cy) * sub
+  }
   cam.position.set(cx, cy, cz)
 
   // ---- look target: ahead along the heading and the velocity (more at speed), above the focus
@@ -272,12 +341,21 @@ function chaseSolve(cam: PerspectiveCamera, st: ChaseState, p: CineParams, f: Fo
     lax *= p.lookAheadMax / lan
     laz *= p.lookAheadMax / lan
   }
-  spring(st.lookX, bfx * p.lookAhead + lax, p.lookStiff, dt)
-  spring(st.lookZ, bfz * p.lookAhead + laz, p.lookStiff, dt)
+  let tLookX = bfx * p.lookAhead + lax
+  let tLookZ = bfz * p.lookAhead + laz
   // the vertical lead is deliberately small on the way down: a camera that pitches along a dive path would flatten the
   // glider's nose-down attitude on screen. The view follows heading and height only, never the body pitch.
-  spring(st.lookY, p.lookRise + clamp(f.vy * p.lookAheadTime, -p.lookDownMax, 2), p.lookStiff, dt)
-  _look.set(f.x + st.lookX.x, st.anchorY.x + st.lookY.x, f.z + st.lookZ.x)
+  let tLookY = p.lookRise + clamp(f.vy * p.lookAheadTime, -p.lookDownMax, 2)
+  if (sub > 0) {
+    // under water the view does follow the path pitch: look along it (a 60 degree dive looks down the dive)
+    tLookX += (dpx * cu.lookAhead + upx * cu.lookLift - tLookX) * sub
+    tLookY += (dpy * cu.lookAhead + upy * cu.lookLift - tLookY) * sub
+    tLookZ += (dpz * cu.lookAhead + upz * cu.lookLift - tLookZ) * sub
+  }
+  spring(st.lookX, tLookX, p.lookStiff, dt)
+  spring(st.lookY, tLookY, p.lookStiff, dt)
+  spring(st.lookZ, tLookZ, p.lookStiff, dt)
+  _look.set(f.x + st.lookX.x, ay + st.lookY.x, f.z + st.lookZ.x)
 
   // ---- boat: pull the look target toward it when it is far off-axis, pull back / raise to keep it in frame
   let wantBlend = 0
@@ -364,6 +442,9 @@ function boatCamera(cam: PerspectiveCamera, st: ChaseState, rawDt: number) {
   f.vz = body.vel.z
   f.hx = _fwd.x
   f.hz = _fwd.z
+  f.nx = _fwd.x
+  f.ny = _fwd.y
+  f.nz = _fwd.z
   f.bank = boatBank()
   f.speed = world.towboat.speed
   f.tension = ropeTension01()
@@ -416,6 +497,9 @@ function gliderCamera(cam: PerspectiveCamera, st: ChaseState, rawDt: number) {
     _fwd.set(0, 0, -1).applyQuaternion(_q)
     f.hx = _fwd.x
     f.hz = _fwd.z
+    f.nx = _fwd.x
+    f.ny = _fwd.y
+    f.nz = _fwd.z
     f.bank = gl.bank
     f.speed = gl.airspeed
   } else {
@@ -429,6 +513,9 @@ function gliderCamera(cam: PerspectiveCamera, st: ChaseState, rawDt: number) {
     _fwd.set(0, 0, -1).applyQuaternion(_q)
     f.hx = _fwd.x
     f.hz = _fwd.z
+    f.nx = _fwd.x
+    f.ny = _fwd.y
+    f.nz = _fwd.z
     f.bank = boatBank()
     f.speed = world.towboat.speed
   }
@@ -511,11 +598,6 @@ function towCamera(cam: PerspectiveCamera, st: TowState, rawDt: number) {
 // ---------------------------------------------------------------------------------------------------------
 // the rig
 // ---------------------------------------------------------------------------------------------------------
-const smooth01 = (x: number) => {
-  const t = clamp(x, 0, 1)
-  return t * t * (3 - 2 * t)
-}
-
 /** Blend between camera modes / game states: the pose at the switch fades into the new camera's pose. */
 class Blend {
   t = 1

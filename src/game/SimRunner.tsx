@@ -3,6 +3,7 @@ import { config } from './config'
 import { readPlayerInput } from './controls'
 import { input } from './input'
 import { loop } from './loop'
+import { cycleMap } from './maps'
 import { useGame } from './store'
 import { world } from '../sim/world'
 import { fx } from '../render/fx'
@@ -39,6 +40,7 @@ export function SimRunner() {
         if (world.tow.mode === 'kite') useGame.getState().setCamera('tow')
       }
     }
+    if (input.consumePressed('KeyM')) cycleMap()
     if (input.consumePressed('KeyC')) useGame.getState().cycleCamera()
     // wheel: scroll toward you (deltaY > 0) pays out; only while TOWED. The orbit cameras use the wheel for zoom instead.
     const cam = useGame.getState().cameraMode

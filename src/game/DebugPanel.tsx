@@ -75,6 +75,53 @@ export function DebugPanel() {
       lean: { min: 0, max: 200, step: 0.5 },
     }),
   )
+  useControls('Tow boat: ballast', () =>
+    bind(config.towboat.ballast, {
+      mass: { min: 0, max: 2000, step: 10 },
+      floodRate: { min: 0.02, max: 1, step: 0.01 },
+      blowRate: { min: 0.02, max: 2, step: 0.01 },
+      surfaceBlowRate: { min: 0, max: 1, step: 0.01 },
+      intentFill: { min: 0, max: 0.2, step: 0.005 },
+      blowDepth: { min: 0.5, max: 8, step: 0.1 },
+    }),
+  )
+  useControls('Tow boat: dive', () =>
+    bind(config.towboat.dive, {
+      maxDepth: { min: 2, max: 30, step: 0.5 },
+      limitTau: { min: 0.5, max: 5, step: 0.1 },
+      lookAhead: { min: 0, max: 6, step: 0.1 },
+      deepStart: { min: 0, max: 0.6, step: 0.01 },
+      deepRamp: { min: 0.05, max: 1.5, step: 0.01 },
+      deepMinFill: { min: 0.02, max: 1, step: 0.01 },
+      surfaceDepth: { min: 0, max: 0.6, step: 0.01 },
+      dragForwardSub: { min: 10, max: 500, step: 1 },
+      dragVerticalSub: { min: 50, max: 3000, step: 10 },
+      centreOfBuoyancyY: { min: -0.3, max: 0.6, step: 0.01 },
+      pitchRateDeg: { min: 5, max: 120, step: 1 },
+      pitchMaxDeg: { min: 10, max: 80, step: 1 },
+      alignOffset: { min: 0, max: 1.2, step: 0.01 },
+      dragLateralSub: { min: 50, max: 3000, step: 10 },
+      pitchKp: { min: 0, max: 6, step: 0.05 },
+      pitchKd: { min: 0, max: 6, step: 0.05 },
+      refSpeed: { min: 1, max: 20, step: 0.5 },
+      schedPow: { min: 0, max: 2, step: 0.1 },
+      dwellMax: { min: 0, max: 5, step: 0.1 },
+      exitDampFactor: { min: 0, max: 1, step: 0.01 },
+    }),
+  )
+  useControls('Tow boat: dive planes', () =>
+    bind(config.towboat.planes, {
+      bowZ: { min: -1.6, max: 0, step: 0.01 },
+      sternZ: { min: 0, max: 1.8, step: 0.01 },
+      y: { min: -0.6, max: 0.4, step: 0.01 },
+      area: { min: 0, max: 1, step: 0.005 },
+      clAlpha: { min: 0.5, max: 6.3, step: 0.05 },
+      clMax: { min: 0.2, max: 1.6, step: 0.05 },
+      maxDeg: { min: 5, max: 45, step: 0.5 },
+      rate: { min: 0.2, max: 6, step: 0.05 },
+      wetRamp: { min: 0.02, max: 1, step: 0.01 },
+    }),
+  )
   useControls('Glider preview', () => {
     const f = config.glider.fold
     const del = { min: 0, max: 0.8, step: 0.01 }
@@ -83,6 +130,7 @@ export function DebugPanel() {
       bind(config.glider.preview, {
         foldOverride: { min: -1, max: 1, step: 0.01 },
         poseOverride: { min: -1, max: 1, step: 0.01 },
+        diveOverride: { min: -1, max: 1, step: 0.01 },
         useLeanOverride: {},
         leanOverride: { min: -1, max: 1, step: 0.01 },
         usePitchOverride: {},
@@ -109,18 +157,9 @@ export function DebugPanel() {
     elbowX: deg, elbowY: deg, elbowZ: deg,
     wristX: deg, wristY: deg, wristZ: deg,
   }
-  useControls('Wing keyframe: PACKED', () => bind(config.glider.keyPacked, keySpec))
-  useControls('Wing keyframe: DISPLAY', () => bind(config.glider.keyDisplay, keySpec))
-  useControls('Wing keyframe: OPEN', () => bind(config.glider.keyOpen, keySpec))
-  useControls('Empennage', () =>
-    bind(config.glider.tail, {
-      sweepClosedDeg: deg,
-      sweepOpenDeg: deg,
-      fanDeg: { min: 0, max: 40, step: 0.5 },
-      anhedralDeg: { min: -20, max: 30, step: 0.5 },
-      finCantDeg: { min: -10, max: 50, step: 0.5 },
-    }),
-  )
+  useControls('Wing keyframe: PACKED (render)', () => bind(config.glider.render.keyPacked, keySpec))
+  useControls('Wing keyframe: OPEN (render)', () => bind(config.glider.render.keyOpen, keySpec))
+  useControls('Wing keyframe: DIVE (render)', () => bind(config.glider.keyDive, keySpec))
   useControls('Rider', () =>
     bind(config.rider, {
       proneHipHeight: { min: 0.8, max: 3, step: 0.05 },
@@ -245,11 +284,7 @@ export function DebugPanel() {
       CYbeta: { min: 0, max: 3, step: 0.01 },
       trimDeg: { min: -5, max: 20, step: 0.1 },
       pathDamp: { min: 0, max: 2, step: 0.01 },
-      holdKp: { min: 0, max: 2, step: 0.01 },
-      holdKv: { min: 0, max: 0.5, step: 0.005 },
-      holdKi: { min: 0, max: 0.3, step: 0.005 },
       holdMaxClimb: { min: 0.5, max: 8, step: 0.1 },
-      holdLead: { min: 0, max: 3, step: 0.05 },
       holdWindowDeg: { min: 10, max: 55, step: 0.5 },
       holdMinAlt: { min: 0, max: 8, step: 0.1 },
       pitchStiff: { min: 0, max: 12, step: 0.05 },
@@ -387,7 +422,25 @@ export function DebugPanel() {
       hazeHeight: { min: 0.02, max: 0.6, step: 0.01 },
     }),
   )
-  useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {} }))
+  useControls('Collision', () =>
+    bind(config.collision, {
+      restitution: { min: 0, max: 1, step: 0.01 },
+      friction: { min: 0, max: 1, step: 0.01 },
+      spin: { min: 0, max: 1, step: 0.01 },
+      boatRadius: { min: 0.05, max: 1, step: 0.01 },
+      landLevel: { min: -1.5, max: 0.5, step: 0.01 },
+      riderRadius: { min: 0.1, max: 1.5, step: 0.01 },
+      wingtipRadius: { min: 0.05, max: 1, step: 0.01 },
+      wingHalfSpan: { min: 0.3, max: 3, step: 0.05 },
+    }),
+  )
+  useControls('Gates', () =>
+    bind(config.gates, {
+      missPenalty: { min: 0, max: 30, step: 0.5 },
+      flyMargin: { min: 0, max: 6, step: 0.1 },
+    }),
+  )
+  useControls('Debug', () => bind(config.debug, { paused: {}, devKeys: {}, showColliders: {} }))
 
   return <Leva hidden={!visible} collapsed={false} />
 }

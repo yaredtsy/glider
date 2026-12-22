@@ -39,6 +39,8 @@ uniform float uOctaves;
 uniform float uShadow;
 uniform float uHazeHeight;
 uniform vec2 uWind;
+uniform vec3 uUnder;
+uniform float uUnderAmt;
 varying vec3 vDir;
 
 float hash(vec2 p) {
@@ -97,6 +99,9 @@ void main() {
   col = mix(col, uHorizon, clamp(haze, 0.0, 1.0));
   col = mix(col, uHorizon, 1.0 - smoothstep(0.0, 0.02, h));
 
+  // dive mode: seen from under water the whole dome becomes the fog colour, a little brighter toward the surface
+  col = mix(col, mix(uUnder, uUnder * 1.8 + 0.04, smoothstep(0.35, 1.0, d.y)), uUnderAmt);
+
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -122,5 +127,7 @@ export function createSkyUniforms() {
     uShadow: { value: 1 },
     uHazeHeight: { value: 0.2 },
     uWind: { value: new Vector2(0.01, 0.004) },
+    uUnder: { value: new Color('#1f9fb2') },
+    uUnderAmt: { value: 0 },
   }
 }

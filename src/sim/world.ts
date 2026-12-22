@@ -7,6 +7,12 @@ import { RiderState } from './rider'
 import { TowBoat } from './towboat'
 import { TowSystem } from './tow'
 import { heightAt } from './waves'
+import { Collision, collideBoat, collideGlider } from './collide'
+import { applyMapEnv } from '../game/mapEnv'
+import { getMap, MAPS } from './maps'
+import type { MapDef, MapId } from './maps'
+import { setActiveGround } from './seabed'
+import { GateRun } from './gates'
 
 export interface Buoy {
   body: RigidBody
@@ -65,6 +71,14 @@ export class World {
   buoys: Buoy[] = []
   /** Static scenery for orientation (no physics). */
   landmarks: Landmark[] = []
+  /** the active map (ground, spawn, colliders, env); `setMap` swaps it */
+  map: MapDef = MAPS.sea
+  readonly collision = new Collision()
+  /** the timed gate run over `map.gates` */
+  readonly gates = new GateRun()
+  /** open-sea extras, kept so switching back to an `openSea` map restores them */
+  private seaBuoys: Buoy[] = []
+  private seaLandmarks: Landmark[] = []
 
   constructor() {
     const rnd = mulberry32(2024)
@@ -96,15 +110,38 @@ export class World {
         seed: rnd(),
       })
     }
+    this.seaBuoys = this.buoys
+    this.seaLandmarks = this.landmarks
+    this.collision.setMap(this.map)
+    this.reset()
+  }
+
+  /** Switch to a map: ground, colliders, env, open-sea extras; then reset the run. */
+  setMap(id: MapId) {
+    this.setMapDef(getMap(id))
+  }
+
+  setMapDef(def: MapDef) {
+    this.map = def
+    setActiveGround(def.groundHeightAt)
+    this.collision.setMap(def)
+    this.buoys = def.openSea ? this.seaBuoys : []
+    this.landmarks = def.openSea ? this.seaLandmarks : []
+    applyMapEnv(def)
     this.reset()
   }
 
   reset() {
     this.time = 0
-    this.towboat.reset()
+    const sp = this.map.spawn
+    // the boat rests on the water at the spawn, heading `yaw` (yaw 0 = the old default pose: identity quaternion)
+    _pos.set(sp.x, heightAt(sp.x, sp.z, 0) - config.towboat.bottomY - config.buoyancy.draft, sp.z)
+    if (sp.yaw !== 0) this.towboat.reset(_pos, _quat.setFromAxisAngle(AXIS_Y, sp.yaw))
+    else this.towboat.reset(_pos)
     this.rider.reset()
     this.tow.reset()
     this.game.reset()
+    this.gates.reset()
     for (const b of this.buoys) {
       _pos.set(b.home.x, heightAt(b.home.x, b.home.z, 0) + BUOY_SIZE.height / 2 - config.buoyancy.draft, b.home.z)
       _quat.setFromAxisAngle(AXIS_Y, b.home.yaw)
@@ -118,6 +155,9 @@ export class World {
     const g = config.sim.gravity
     this.game.step(dt, this.time)
     this.tow.step(dt, this.time)
+    collideBoat(this.collision, this.towboat)
+    collideGlider(this.collision, this.tow.glider)
+    this.gates.step(dt, this.map.gates, this.towboat.body.pos, this.tow.glider)
     const bp = this.towboat.body.pos
     const k = this.stepCount++
     for (let bi = 0; bi < this.buoys.length; bi++) {

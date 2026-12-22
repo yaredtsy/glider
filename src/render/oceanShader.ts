@@ -1,6 +1,7 @@
 import { Color, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
 import { NUM_WAVES } from '../sim/waves'
 import { SKY_GRADIENT_GLSL } from './skyShader'
+import { ceilingGlsl } from './underwaterShader'
 
 /**
  * Gerstner wave GLSL, identical math to src/sim/waves.ts:
@@ -43,6 +44,7 @@ void main() {
 export const oceanFragmentShader = /* glsl */ `
 ${WAVE_COMMON}
 ${SKY_GRADIENT_GLSL}
+${ceilingGlsl}
 uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
 uniform vec3 uSkyHorizon;
@@ -81,6 +83,14 @@ vec3 noised(vec2 x) {
 }
 
 void main() {
+  // seen from below (dive mode): the bright rippled ceiling
+  if (!gl_FrontFacing) {
+    gl_FragColor = vec4(ceilingShade(vWorldPos, vX0, uTime), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+    return;
+  }
   // Analytic normal + crest pinch (Jacobian) from the same wave params.
   float xx = 0.0, zz = 0.0, xz = 0.0, sx = 0.0, sz = 0.0, h = 0.0;
   for (int i = 0; i < NUM_WAVES; i++) {

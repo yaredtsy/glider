@@ -12,8 +12,10 @@ export interface PlayerInput {
   pitch: number
   /** glider: D = +1 (right bank), A = -1 */
   roll: number
-  /** boat throttle key: ArrowUp held = +1 (accelerate), ArrowDown held = -1 (brake / reverse), released = 0 (throttle falls off) */
+  /** boat throttle key: Shift held = +1 (accelerate), X held = -1 (brake / reverse), released = 0 (throttle falls off) */
   leverDir: number
+  /** boat dive axis: ArrowDown = -1 (dive), ArrowUp = +1 (climb; does nothing on the surface) */
+  depthCmd: number
   /** boat steer: ArrowRight = +1 */
   steer: number
   /** winch: Q = +1 pay out, E = -1 reel in */
@@ -22,7 +24,7 @@ export interface PlayerInput {
   action: boolean
 }
 
-export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, steer: 0, winch: 0, action: false })
+export const makePlayerInput = (): PlayerInput => ({ pitch: 0, roll: 0, leverDir: 0, depthCmd: 0, steer: 0, winch: 0, action: false })
 
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
 const approach = (cur: number, target: number, rate: number, dt: number) => {
@@ -47,7 +49,7 @@ export class GameFlow {
   /** increments on every state change (camera auto-switch) */
   serial = 0
   readonly input: PlayerInput = makePlayerInput()
-  /** boat throttle, -1..1: ramps up while the arrow is held and falls back to 0 when it is released (no persistent lever) */
+  /** boat throttle, -1..1: ramps up while the throttle key (Shift) is held and falls back to 0 when it is released (no persistent lever) */
   throttle = 0
   /** smoothed glider axes */
   pitch = 0
@@ -71,7 +73,7 @@ export class GameFlow {
     this.pitch = this.roll = 0
     this.canLaunch = this.dockAvailable = false
     const inp = this.input
-    inp.pitch = inp.roll = inp.leverDir = inp.steer = inp.winch = 0
+    inp.pitch = inp.roll = inp.leverDir = inp.depthCmd = inp.steer = inp.winch = 0
     inp.action = false
   }
 
@@ -85,10 +87,10 @@ export class GameFlow {
   get prompt(): string {
     switch (this.state) {
       case 'RIDING':
-        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (↑)'
+        return this.canLaunch ? 'SPACE — LAUNCH' : 'SPEED UP (HOLD RIGHT SHIFT)'
       case 'TOWED':
-        if (this.splashdown) return 'SPLASHDOWN — HOLD ↑ TO TAKE OFF'
-        if (this.lowTow) return 'SPEED UP — HOLD ↑'
+        if (this.splashdown) return 'SPLASHDOWN — HOLD RIGHT SHIFT TO TAKE OFF'
+        if (this.lowTow) return 'SPEED UP — HOLD RIGHT SHIFT'
         return this.dockAvailable ? 'SPACE — LAND ON BOAT' : ''
       case 'CRASHED':
         return 'WIPEOUT'
@@ -105,7 +107,7 @@ export class GameFlow {
   /** the tow is too slow for the glider to stay up (below its level-flight speed plus a margin): speed up before it sinks */
   get lowTow() {
     const g = this.tow.glider
-    return this.state === 'TOWED' && g.active && !g.splashed && this.boat.speed < g.minTowSpeed * config.game.lowTowMargin
+    return this.state === 'TOWED' && g.active && !g.splashed && !g.folded && this.rider.diveTarget < 0.5 && this.boat.speed < g.minTowSpeed * config.game.lowTowMargin
   }
 
   get flying() {
@@ -123,6 +125,8 @@ export class GameFlow {
     // ---- boat hand controls (always)
     // hold-to-accelerate: up over throttleRiseTime while held, back to 0 over throttleFallTime when released
     const thr = clamp(inp.leverDir, -1, 1)
+    // dive tow speed cap (config.controls.diveTowSpeed, Infinity: removed since the boat and the folded rider keep their speed under water)
+    boat.controls.speedLimit = glider.active && !glider.crashed && rider.dive > 0.05 ? c.controls.diveTowSpeed : Infinity
     // with the glider wet / floating the boat pulls away gently: a quick throttle would yank it across the water
     const wetGlider = glider.active && !glider.crashed && (glider.splashed || glider.wet > 0.1)
     const riseTime = wetGlider ? c.controls.throttleRiseWet : c.controls.throttleRiseTime
@@ -130,6 +134,7 @@ export class GameFlow {
     this.throttle = approach(this.throttle, thr, rate, dt)
     boat.controls.throttle = this.throttle
     boat.controls.steer = clamp(inp.steer, -1, 1)
+    boat.controls.depthCmd = clamp(inp.depthCmd, -1, 1)
 
     // ---- glider axes (smoothed)
     const flying = this.flying
@@ -148,11 +153,17 @@ export class GameFlow {
     tow.winchCmd = this.state === 'TOWED' ? clamp(inp.winch, -1, 1) : 0
 
     this.stateTime += dt
-    this.canLaunch = this.state === 'RIDING' && boat.speed > c.game.launchSpeed
+    // the boat is under water ("boatUnder", the same notion as the glider's): the rider on the deck folds and may launch folded
+    const under = boat.deep > c.glider.underwater.auto.boatUnderDeep
+    this.canLaunch = this.state === 'RIDING' && boat.speed > (under ? c.game.launchSpeedUnder : c.game.launchSpeed)
     this.dockAvailable = false
 
     switch (this.state) {
       case 'RIDING': {
+        // riding under water: the rider on the deck folds into the dive pose while the boat is under and opens again once it is up
+        // (hysteresis: folds above boatUnderDeep, opens below half of it)
+        if (under) rider.diveTarget = 1
+        else if (boat.deep < 0.5 * c.glider.underwater.auto.boatUnderDeep) rider.diveTarget = 0
         if (inp.action && this.canLaunch) this.launch()
         break
       }
@@ -208,13 +219,25 @@ export class GameFlow {
     glider.dockQuat.copy(bb.quat)
   }
 
+  /**
+   * Launch. Decided from the boat alone, so it is deterministic while the boat crosses the surface: boat.deep above boatUnderDeep (the same
+   * "boat under" as the glider's) = the rider leaves FOLDED (dive pose, no jump, no wing-open sequence; autoDive reopens it once it is out
+   * of the water). Otherwise the normal launch (jump, wings open over `foldTime`, launch assist), and a dive pose left over from riding
+   * under water is opened.
+   */
   private launch() {
     const tow = this.tow
-    this.rider.foldTarget = 1
-    this.rider.poseTarget = 1
-    tow.glider.spawn(this.boat)
-    tow.attachGlider(config.game.launchSlack)
+    const folded = this.boat.deep > config.glider.underwater.auto.boatUnderDeep
+    if (!folded) {
+      this.rider.foldTarget = 1
+      this.rider.poseTarget = 1
+      this.rider.diveTarget = 0
+    }
+    tow.glider.spawn(this.boat, folded)
+    // folded under water: no slack (a slack line would be snapped taut by the hull drag, which brakes the rider at once)
+    tow.attachGlider(folded ? config.game.launchSlackFolded : config.game.launchSlack)
     tow.rope.targetLength = Math.max(tow.rope.L, config.game.launchRope)
+    if (folded) tow.rope.EAEff = config.rope.EAWet // the soft line from the first step (tow.ts keeps it while the line is short)
     this.enter('LAUNCHING')
   }
 

@@ -12,8 +12,9 @@ export function Landmarks() {
                 <coneGeometry args={[l.radius, l.height, 7, 1]} />
                 <meshStandardMaterial color="#5e6b58" roughness={1} flatShading />
               </mesh>
-              <mesh position={[0, 0.5, 0]}>
-                <cylinderGeometry args={[l.radius * 1.25, l.radius * 1.4, 3, 9]} />
+              {/* the beach (top unchanged at y = 2) now stands on the sea bed instead of ending 1 m under the water */}
+              <mesh position={[0, -20, 0]}>
+                <cylinderGeometry args={[l.radius * 1.25, l.radius * 3.45, 44, 9]} />
                 <meshStandardMaterial color="#d9c89a" roughness={1} flatShading />
               </mesh>
             </>
