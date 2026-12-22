@@ -1023,18 +1023,6 @@ export const config = {
     /** bolt life (s); it burns this many times faster under water */
     boltLife: 1.7,
     boltLifeWaterRate: 1.5,
-    /**
-     * aim assist: half angle (deg) of the lock cone; lock range (m) in air / shooter under water / from the air at an under-water target.
-     * Tuned with shootingRun.test.ts: at 25 deg and 90 m a run with the fire key held and no aiming cleared all 12 targets.
-     */
-    lockConeDeg: 12,
-    lockRange: 200,
-    lockRangeWater: 90,
-    lockRangeIntoWater: 45,
-    /** how much distance counts against the angle when choosing the lock (0 = angle only) */
-    lockDistWeight: 1.5,
-    /** the lock is re-evaluated every this many sim steps */
-    lockEvery: 6,
     /** hit tolerance added to a target's radius (m) */
     hitMargin: 0.4,
     /** points per target */

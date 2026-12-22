@@ -37,7 +37,6 @@ const HIT_RING = 8
 const SUBSTEP = 1
 const MUZZLE = 1.5
 const BOLT_R = 0.15
-const LOS_STEP = 3
 /** a shooter below this height is under water (the boat's centre bobs around 0 on the surface) */
 const UNDER_Y = -0.8
 const BOB_RATE = 1.2
@@ -48,9 +47,8 @@ const _hit = makeHit()
 
 /**
  * Shooting (docs/MAPS_PLAN.md section 5). Pure, allocation-free per step, never touches a body.
- * Who fires: the glider while it is active and not crashed, else the boat; the boat also fires when the glider has no lock but the boat has.
- * Aim assist: the lock is the live target with the best angle to the body's forward (-Z) + distance score inside a cone and range, with a clear line of sight;
- * with a lock the bolt flies straight at it, else straight ahead. Bolts are swept against the targets and stopped by the terrain / colliders.
+ * Who fires: the glider while it is active and not crashed, else the boat. No aim assist: the bolt flies straight along the body's forward (-Z).
+ * Bolts are swept against the targets and stopped by the terrain / colliders.
  */
 export class Shooter {
   targets: LiveTarget[] = []
@@ -63,11 +61,9 @@ export class Shooter {
   readonly bvz = new Float32Array(MAX_BOLTS)
   readonly blife = new Float32Array(MAX_BOLTS)
   readonly bAlive = new Uint8Array(MAX_BOLTS)
-  /** index of the locked target, -1 none */
-  lock = -1
   /** the shooter body is the boat (else the glider) */
   srcBoat = true
-  /** where a shot leaves and its direction (the lock direction when locked), refreshed every step */
+  /** where a shot leaves and its direction (the body's forward), refreshed every step */
   readonly muzzle = new Vector3()
   readonly aim = new Vector3(0, 0, -1)
   score = 0
@@ -83,8 +79,6 @@ export class Shooter {
   readonly hitWater = new Uint8Array(HIT_RING)
   hitSerial = 0
   private cooldown = 0
-  private tick = 0
-  private lockBoat = false
 
   constructor(private readonly d: ShooterDeps) {}
 
@@ -108,10 +102,7 @@ export class Shooter {
       t.y = t.y0
     }
     this.bAlive.fill(0)
-    this.lock = -1
-    this.lockBoat = false
     this.cooldown = 0
-    this.tick = 0
     this.score = this.airDown = this.waterDown = this.shots = 0
   }
 
@@ -128,27 +119,16 @@ export class Shooter {
     const crashed = this.d.game.state === 'CRASHED'
     for (const t of this.targets) if (t.alive) t.y = t.y0 + (t.kind === 'air' ? BOB.air : BOB.water) * Math.sin(time * BOB_RATE + t.phase)
     if (this.cooldown > 0) this.cooldown -= dt
-    if (crashed) {
-      this.lock = -1
-      this.lockBoat = false
-    } else {
-      if (++this.tick >= config.shooting.lockEvery) {
-        this.tick = 0
-        this.refreshLock()
-      } else if (this.lock >= 0 && !this.targets[this.lock].alive) this.lock = -1
-      if (this.d.game.input.fire && this.cooldown <= 0) {
-        this.refreshLock()
-        this.tick = 0
-        this.fire()
-        this.cooldown = config.shooting.fireInterval
-      }
-    }
     this.updateAim()
+    if (!crashed && this.d.game.input.fire && this.cooldown <= 0) {
+      this.fire()
+      this.cooldown = config.shooting.fireInterval
+    }
     this.stepBolts(dt)
   }
 
   private body(): ShotBody {
-    return this.gliderOn && !this.lockBoat ? this.d.glider.body : this.d.boat.body
+    return this.gliderOn ? this.d.glider.body : this.d.boat.body
   }
 
   private updateAim() {
@@ -156,64 +136,7 @@ export class Shooter {
     this.srcBoat = b === this.d.boat.body
     _f.set(0, 0, -1).applyQuaternion(b.quat)
     this.muzzle.copy(b.pos).addScaledVector(_f, MUZZLE)
-    const l = this.lock >= 0 ? this.targets[this.lock] : null
-    if (l) {
-      _d.set(l.x, l.y, l.z).sub(this.muzzle)
-      this.aim.copy(_d.lengthSq() > 1e-6 ? _d.normalize() : _f)
-    } else this.aim.copy(_f)
-  }
-
-  private refreshLock() {
-    this.lockBoat = false
-    this.lock = -1
-    if (!this.gliderOn) {
-      this.lock = this.findLock(this.d.boat.body)
-      return
-    }
-    this.lock = this.findLock(this.d.glider.body)
-    if (this.lock < 0) {
-      const l = this.findLock(this.d.boat.body)
-      if (l >= 0) {
-        this.lock = l
-        this.lockBoat = true
-      }
-    }
-  }
-
-  private findLock(b: ShotBody): number {
-    const c = config.shooting
-    const cosCone = Math.cos((c.lockConeDeg * Math.PI) / 180)
-    _f.set(0, 0, -1).applyQuaternion(b.quat)
-    let best = -1
-    let bestScore = Infinity
-    for (let i = 0; i < this.targets.length; i++) {
-      const t = this.targets[i]
-      if (!t.alive) continue
-      const dx = t.x - b.pos.x
-      const dy = t.y - b.pos.y
-      const dz = t.z - b.pos.z
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      const range = b.pos.y < UNDER_Y ? c.lockRangeWater : t.y < 0 ? c.lockRangeIntoWater : c.lockRange
-      if (dist < 1e-3 || dist > range) continue
-      const cs = (dx * _f.x + dy * _f.y + dz * _f.z) / dist
-      if (cs <= cosCone) continue
-      // off-axis angle and distance both count: a near target slightly to the side beats a far one dead ahead
-      const score = Math.acos(Math.min(1, cs)) / ((c.lockConeDeg * Math.PI) / 180) + (c.lockDistWeight * dist) / c.lockRange
-      if (score >= bestScore) continue
-      if (this.blocked(b.pos, dx / dist, dy / dist, dz / dist, dist - t.r - 1)) continue
-      best = i
-      bestScore = score
-    }
-    return best
-  }
-
-  /** terrain / collider on the line from p along (ux, uy, uz) within `len` m */
-  private blocked(p: Vector3, ux: number, uy: number, uz: number, len: number): boolean {
-    for (let s = 2; s < len; s += LOS_STEP) {
-      _d.set(p.x + ux * s, p.y + uy * s, p.z + uz * s)
-      if (this.d.collision.sphere(_d, 0.25, _hit)) return true
-    }
-    return false
+    this.aim.copy(_f)
   }
 
   private fire() {
@@ -297,7 +220,6 @@ export class Shooter {
         this.waterDown++
         this.score += config.shooting.scoreWater
       }
-      if (this.lock === i) this.lock = -1
       const h = this.hitSerial++ % HIT_RING
       this.hitX[h] = t.x
       this.hitY[h] = t.y

@@ -125,7 +125,7 @@ describe('Shooter', () => {
   })
 
   it('the boat pops an air target ahead; a miss does not', () => {
-    const r = rig(MAPS.sea, null, body(0, 0, 0))
+    const r = rig(MAPS.sea, null, body(0, 6, 0))
     r.s.setTargets([air(0, 6, -60), air(80, 6, -60)])
     r.game.input.fire = true
     r.run(1)
@@ -138,7 +138,7 @@ describe('Shooter', () => {
 
   it('a boat under water pops a water target', () => {
     const r = rig(MAPS.sea, null, body(0, -4, 0))
-    r.s.setTargets([water(2, -4, -50)])
+    r.s.setTargets([water(0, -4, -50)])
     r.game.input.fire = true
     r.run(1.5)
     expect(r.s.waterDown).toBe(1)
@@ -146,39 +146,42 @@ describe('Shooter', () => {
   })
 
   it('a shot from the air into the water works', () => {
-    // glider at 12 m with the nose 20 deg down, target 5 m down 38 m ahead: the bolt goes through the surface
-    const r = rig(MAPS.sea, body(0, 12, 0, -20), body(0, 500, 0))
+    // glider at 12 m with the nose 24 deg down, target 5 m down 38 m ahead: the bolt goes through the surface
+    const r = rig(MAPS.sea, body(0, 12, 0, -24), body(0, 500, 0))
     r.s.setTargets([water(0, -5, -38)])
     r.game.input.fire = true
     r.run(1.5)
     expect(r.s.waterDown).toBe(1)
-    // flying level the same target is outside the cone: the player has to aim at it
+    // flying level the same target is missed: no aim assist, the player has to aim at it
     const level = rig(MAPS.sea, body(0, 12, 0), body(0, 500, 0))
     level.s.setTargets([water(0, -5, -38)])
-    level.run(0.5)
-    expect(level.s.lock).toBe(-1)
+    level.game.input.fire = true
+    level.run(1.5)
+    expect(level.s.waterDown).toBe(0)
   })
 
-  it('a near target a little to the side beats a far one dead ahead', () => {
-    const r = rig(MAPS.sea, body(0, 12, 0), body(0, 500, 0))
-    r.s.setTargets([air(0, 12, -190), air(4, 12, -50)])
-    r.run(0.5)
-    expect(r.s.lock).toBe(1)
-  })
-
-  it('the glider shoots first; with no glider lock the boat fires when it has one', () => {
-    // glider high above and far from the target; the boat sits in line with it
-    const r = rig(MAPS.sea, body(300, 40, 0), body(0, 0, 0))
-    r.s.setTargets([air(0, 8, -60)])
+  it('no aim assist: a target a little off the nose line is missed', () => {
+    const r = rig(MAPS.sea, null, body(0, 6, 0))
+    r.s.setTargets([air(5, 6, -60)])
     r.game.input.fire = true
     r.run(1)
+    expect(r.s.shots).toBeGreaterThan(3)
+    expect(r.s.targets[0].alive).toBe(true)
+  })
+
+  it('the glider is the shooter while it flies, else the boat', () => {
+    // glider far off to the side; the boat sits in line with the target, but the glider fires
+    const r = rig(MAPS.sea, body(300, 40, 0), body(0, 6, 0))
+    r.s.setTargets([air(0, 6, -60)])
+    r.game.input.fire = true
+    r.run(1)
+    expect(r.s.srcBoat).toBe(false)
+    expect(r.s.airDown).toBe(0)
+    // glider down: the boat fires
+    r.glider.active = false
+    r.run(1)
+    expect(r.s.srcBoat).toBe(true)
     expect(r.s.airDown).toBe(1)
-    // with a lock on both, the glider is the shooter
-    const r2 = rig(MAPS.sea, body(0, 8, 20), body(0, 0, 0))
-    r2.s.setTargets([air(0, 8, -60)])
-    r2.run(0.2)
-    expect(r2.s.lock).toBe(0)
-    expect(r2.s.srcBoat).toBe(false)
   })
 
   it('no firing while crashed', () => {
@@ -191,27 +194,26 @@ describe('Shooter', () => {
     expect(r.s.targets[0].alive).toBe(true)
   })
 
-  it('a wall in between: no lock, the bolt stops, the target behind survives', () => {
+  it('a wall in between: the bolt stops, the target behind survives', () => {
     const walled: MapDef = { ...MAPS.sea, colliders: [{ kind: 'box', cx: 0, cy: 10, cz: -25, hx: 20, hy: 20, hz: 2, yaw: 0 }] }
-    const r = rig(walled, null, body(0, 2, 0))
-    r.s.setTargets([air(0, 6, -60)])
+    const r = rig(walled, null, body(0, 4, 0))
+    r.s.setTargets([air(0, 4, -60)])
     r.game.input.fire = true
     r.run(2)
-    expect(r.s.lock).toBe(-1)
     expect(r.s.shots).toBeGreaterThan(5)
     expect(r.s.targets[0].alive).toBe(true)
     // the bolts died on the wall (none left past it)
     for (let i = 0; i < r.s.bAlive.length; i++) if (r.s.bAlive[i]) expect(r.s.bz[i]).toBeGreaterThan(-28)
     // without the wall the same shot pops it
-    const r2 = rig(MAPS.sea, null, body(0, 2, 0))
-    r2.s.setTargets([air(0, 6, -60)])
+    const r2 = rig(MAPS.sea, null, body(0, 4, 0))
+    r2.s.setTargets([air(0, 4, -60)])
     r2.game.input.fire = true
     r2.run(1)
     expect(r2.s.targets[0].alive).toBe(false)
   })
 
   it('reset restores targets, bolts and score', () => {
-    const r = rig(MAPS.sea, null, body(0, 0, 0))
+    const r = rig(MAPS.sea, null, body(0, 6, 0))
     r.s.setTargets([air(0, 6, -60), water(10, -4, -60)])
     r.game.input.fire = true
     r.run(1)
@@ -253,7 +255,8 @@ describe('firing does not touch the physics', () => {
 
   it('the world fires through its own input and resets the shooter', () => {
     const w = new World()
-    w.shooter.setTargets([air(0, 4, -50)])
+    // the boat's deck gun points level just above the water
+    w.shooter.setTargets([air(0, 0.5, -40)])
     w.game.input.fire = true
     for (let i = 0; i < 90; i++) w.step(DT)
     expect(w.shooter.airDown).toBe(1)

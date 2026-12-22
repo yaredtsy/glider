@@ -2,7 +2,6 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
   BoxGeometry,
-  BufferAttribute,
   BufferGeometry,
   CircleGeometry,
   Color,
@@ -24,7 +23,7 @@ import { heightAt } from '../sim/waves'
 import { MAX_BOLTS } from '../sim/shooting'
 
 /*
- * Targets, bolts, hit bursts and the lock reticle (docs/MAPS_PLAN.md section 5).
+ * Targets, bolts, hit bursts and the aim dot (docs/MAPS_PLAN.md section 5).
  * Built from the current world state on mount (the scene is remounted on a map change) and disposed on unmount.
  * Basic materials, bright, not fogged and not tone-mapped: a target stays readable at 150 m in the foggiest map and under water.
  */
@@ -34,7 +33,6 @@ const mat = (color: string, extra: Partial<ConstructorParameters<typeof MeshBasi
 const BURSTS = 6
 const PARTS = 14
 const BURST_LIFE = 0.8
-const RETICLE_FRAC = 0.05 // reticle half size as a share of the view height
 const _o = new Object3D()
 const _m = new Matrix4()
 const _q = new Quaternion()
@@ -43,25 +41,6 @@ const _c = new Color()
 const _up = new Vector3(0, 0, -1)
 const _dir = new Vector3()
 const ONE = new Vector3(1, 1, 1)
-
-/** four corner brackets in the unit square [-1, 1], as thin strips (triangles) */
-function bracketGeometry(arm = 0.38, t = 0.11): BufferGeometry {
-  const pos: number[] = []
-  const quad = (x0: number, y0: number, x1: number, y1: number) => pos.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0)
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      const a = Math.min(sx, sx - sx * arm)
-      const b = Math.max(sx, sx - sx * arm)
-      quad(a, sy < 0 ? -1 : 1 - t, b, sy < 0 ? -1 + t : 1) // horizontal arm
-      const c = Math.min(sy, sy - sy * arm)
-      const d = Math.max(sy, sy - sy * arm)
-      quad(sx < 0 ? -1 : 1 - t, c, sx < 0 ? -1 + t : 1, d) // vertical arm
-    }
-  }
-  const g = new BufferGeometry()
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
-  return g
-}
 
 export function Shooting() {
   const sh = world.shooter
@@ -83,7 +62,6 @@ export function Shooting() {
       tether: g(new CylinderGeometry(0.05, 0.05, 1, 6)),
       bolt: g(new BoxGeometry(0.2, 0.2, 4)),
       spark: g(new SphereGeometry(1, 6, 4)),
-      brackets: g(bracketGeometry()),
       red: m('#ff2a1f'),
       white: m('#ffffff'),
       cyan: m('#27e6ff'),
@@ -93,7 +71,6 @@ export function Shooting() {
       boltMat: m('#fff0a0'),
       sparkMat: m('#ffffff'),
       ringMat: m('#ffffff', { transparent: true, depthWrite: false, side: DoubleSide }),
-      lockMat: m('#ff3b2f', { depthTest: false, depthWrite: false, transparent: true, side: DoubleSide }),
       dotMat: m('#ffffff', { depthTest: false, depthWrite: false, transparent: true, opacity: 0.45, side: DoubleSide }),
     }
   }, [])
@@ -170,14 +147,11 @@ export function Shooting() {
     return mesh
   }, [res])
   const reticle = useMemo(() => {
-    const lock = new Mesh(res.brackets, res.lockMat)
     const dot = new Mesh(res.disc, res.dotMat)
-    for (const o of [lock, dot]) {
-      o.renderOrder = 999
-      o.frustumCulled = false
-      o.visible = false
-    }
-    return { lock, dot }
+    dot.renderOrder = 999
+    dot.frustumCulled = false
+    dot.visible = false
+    return { dot }
   }, [res])
 
   // burst state (render side only): start time, origin, colour per slot
@@ -283,17 +257,11 @@ export function Shooting() {
     rings.count = rc
     rings.instanceMatrix.needsUpdate = true
     if (rings.instanceColor) rings.instanceColor.needsUpdate = true
-    // ---- reticle: brackets on the locked target, a faint dot on the aim line otherwise; constant screen size
+    // ---- reticle: a faint dot on the aim line (straight ahead, no aim assist); constant screen size
     const fovK = 2 * Math.tan((((camera as { fov?: number }).fov ?? 60) * Math.PI) / 360)
     const show = world.game.state !== 'CRASHED'
-    const l = sh.lock >= 0 ? sh.targets[sh.lock] : null
-    reticle.lock.visible = show && !!l
-    reticle.dot.visible = show && !l
-    if (show && l) {
-      reticle.lock.position.set(l.x, l.y, l.z)
-      reticle.lock.quaternion.copy(camera.quaternion)
-      reticle.lock.scale.setScalar(camera.position.distanceTo(reticle.lock.position) * fovK * RETICLE_FRAC)
-    } else if (show) {
+    reticle.dot.visible = show
+    if (show) {
       reticle.dot.position.copy(sh.muzzle).addScaledVector(sh.aim, 90)
       reticle.dot.quaternion.copy(camera.quaternion)
       reticle.dot.scale.setScalar(camera.position.distanceTo(reticle.dot.position) * fovK * 0.006)
@@ -306,7 +274,6 @@ export function Shooting() {
       <primitive object={bolts} />
       <primitive object={sparks} />
       <primitive object={rings} />
-      <primitive object={reticle.lock} />
       <primitive object={reticle.dot} />
     </>
   )
